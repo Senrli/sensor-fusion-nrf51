@@ -1,0 +1,52 @@
+{
+  // See https://go.microsoft.com/fwlink/?LinkId=733558
+  // for the documentation about the tasks.json format
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Compile Project (BLE400)",
+      "type": "shell",
+      "options": {
+        "cwd": "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/development/sub1/sub2/BLE400/s130/armgcc",
+      },
+      "command": "make build -j$(sysctl -n hw.logicalcpu)",
+      "group": "build"
+    },
+    {
+      "label": "Compile Project and Flash (BLE400)",
+      "type": "shell",
+      "options": {
+        "cwd": "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/development/sub1/sub2/BLE400/s130/armgcc",
+      },
+      "command": "make flash -j$(sysctl -n hw.logicalcpu)",
+      "group": "build"
+    },
+    {
+      "label": "Cleanup Compiled Binary (BLE400)",
+      "type": "shell",
+      "options": {
+        "cwd": "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/development/sub1/sub2/BLE400/s130/armgcc",
+      },
+      "command": "make clean",
+      "group": "build"
+    },
+    {
+      "label": "Erase Flash (BLE400)",
+      "type": "shell",
+      "options": {
+        "cwd": "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/development/sub1/sub2/BLE400/s130/armgcc",
+      },
+      "command": "make erase",
+      "group": "build"
+    },
+    {
+      "label": "Flash SoftDevice (BLE400)",
+      "type": "shell",
+      "options": {
+        "cwd": "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/development/sub1/sub2/BLE400/s130/armgcc",
+      },
+      "command": "make flash_softdevice",
+      "group": "build"
+    }
+  ]
+}

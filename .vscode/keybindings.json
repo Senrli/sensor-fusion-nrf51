@@ -1,0 +1,14 @@
+//bindings are used for this workspace only
+
+[{
+    "key": "ctrl+u",
+    "command": "workbench.action.tasks.runTask",
+    "args": "Compile Project and Flash (BLE400)"
+},
+{
+    "key": "ctrl+r",
+    "command": "workbench.action.tasks.runTask",
+    "args": "Compile Project (BLE400)"
+}]
+
+  

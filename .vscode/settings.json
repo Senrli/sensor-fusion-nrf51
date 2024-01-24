@@ -1,0 +1,25 @@
+{
+    "files.associations": {
+        "app_uart.h": "c",
+        "boards.h": "c",
+        "nrf_gpio.h": "c",
+        "nrf.h": "c",
+        "stdint.h": "c",
+        "cstdint": "c",
+        "app_error.h": "c",
+        "app_error_weak.h": "c",
+        "nordic_common.h": "c",
+        "sdk_errors.h": "c",
+        "app_timer.h": "c"
+    },
+    "[c]": {
+        "editor.defaultFormatter": "ms-vscode.cpptools"
+    },
+      "C_Cpp.clang_format_style": "GNU",
+      "C_Cpp.clang_format_fallbackStyle": "none"
+      //"editor.rulers": [90]
+      //"C_Cpp.loggingLevel": "Debug" 
+
+
+
+}
