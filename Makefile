@@ -2,7 +2,7 @@ PROJECT_NAME     := nrf51822-curb-strike
 TARGETS          := nrf51822_xxaa
 OUTPUT_DIRECTORY := _build
 
-SDK_ROOT := ../lib/nRF5_SDK_12.3.0_d7731ad
+SDK_ROOT := ./nrf51-sdk/nRF5_SDK_12.3.0_d7731ad
 PROJ_DIR := .
 
 $(OUTPUT_DIRECTORY)/nrf51822_xxaa.out: \
