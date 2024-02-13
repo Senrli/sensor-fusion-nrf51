@@ -17,6 +17,8 @@ SRC_FILES += \
   $(SDK_ROOT)/components/libraries/util/app_error_weak.c \
   $(SDK_ROOT)/components/libraries/timer/app_timer.c \
   $(SDK_ROOT)/components/libraries/util/app_util_platform.c \
+	$(SDK_ROOT)/components/libraries/fifo/app_fifo.c \
+	$(SDK_ROOT)/components/libraries/uart/app_uart_fifo.c \
   $(SDK_ROOT)/components/libraries/hardfault/hardfault_implementation.c \
   $(SDK_ROOT)/components/libraries/util/nrf_assert.c \
   $(SDK_ROOT)/components/libraries/util/sdk_errors.c \
@@ -42,6 +44,7 @@ SRC_FILES += \
   $(SDK_ROOT)/external/ssd1306/ssd1306_tests.c \
   $(SDK_ROOT)/external/ssd1306/ssd1306_fonts.c \
   $(SDK_ROOT)/external/ssd1306/ssd1306.c \
+  $(SDK_ROOT)/external/hx710_pressure/hx710.c \
 
 # Include folders common to all targets
 INC_FOLDERS += \
@@ -72,6 +75,7 @@ INC_FOLDERS += \
   $(SDK_ROOT)/components/ble/ble_dtm \
   $(SDK_ROOT)/components/toolchain/cmsis/include \
   $(SDK_ROOT)/components/ble/ble_services/ble_rscs_c \
+	$(SDK_ROOT)/components/libraries/fifo \
   $(SDK_ROOT)/components/drivers_nrf/uart \
   $(SDK_ROOT)/components/ble/common \
   $(SDK_ROOT)/components/ble/ble_services/ble_lls \
@@ -148,6 +152,7 @@ INC_FOLDERS += \
   $(SDK_ROOT)/components/ble/ble_services/ble_hrs \
   $(SDK_ROOT)/components/libraries/log/src \
   $(SDK_ROOT)/external/ssd1306 \
+  $(SDK_ROOT)/external/hx710_pressure \
 
 # Libraries common to all targets
 LIB_FILES += \
@@ -225,3 +230,6 @@ flash_softdevice:
 
 erase:
 	nrfjprog --eraseall -f nrf51
+
+reset:
+	nrfjprog --reset -f nrf51
