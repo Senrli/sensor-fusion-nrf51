@@ -45,6 +45,7 @@
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/libraries/mem_manager",
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/external/segger_rtt",
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/libraries/csense_drv",
+                "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/libraries/fifo",
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/drivers_nrf/hal",
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/ble/ble_services/ble_nus_c",
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/drivers_nrf/rtc",
@@ -107,6 +108,7 @@
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/ble/ble_services/ble_hrs",
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/libraries/log/src",
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/external/ssd1306",
+                "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/external/hx710_pressure",
 
                 "${workspaceFolder}/nrf51-sdk/gcc-arm-none-eabi-10.3-2021.10-mac/arm-none-eabi/include/c++/10.3.1",
                 "${workspaceFolder}/nrf51-sdk/gcc-arm-none-eabi-10.3-2021.10-mac/arm-none-eabi/include/c++/10.3.1/arm-none-eabi",
