@@ -84,24 +84,33 @@
 static uint16_t                         m_conn_handle = BLE_CONN_HANDLE_INVALID;    /**< Handle of the current connection. */
 static ble_lbs_t                        m_lbs;                                      /**< LED Button Service instance. */
 
-
-
-
-
-
-/** 
-    TWI Initialisation used for TWI_Scanner
-*/
-
-/* TWI instance ID. */
-#define TWI_INSTANCE_ID     0
-
-/* Number of possible TWI addresses. */
-#define TWI_ADDRESSES      127
-
 /* TWI instance. */
-static const nrf_drv_twi_t m_twi = NRF_DRV_TWI_INSTANCE(TWI_INSTANCE_ID);
+const nrf_drv_twi_t m_twi = NRF_DRV_TWI_INSTANCE(TWI_INSTANCE_ID);
 
+/* Indicates if operation on TWI has ended. */
+volatile bool m_xfer_done = false;
+
+/* HX710 sensor 1*/
+const hx710_t hx710_1 = {HX710_1_CLK, HX710_1_DAT};
+
+/* Macro definitions for the Serial interface */
+
+#define MAX_TEST_DATA_BYTES     (15U)                /**< max number of test bytes to be used for tx and rx. */
+#define UART_TX_BUF_SIZE 256                         /**< UART TX buffer size. */
+#define UART_RX_BUF_SIZE 256                         /**< UART RX buffer size. */
+
+/* Error handler for the serial interface */
+void uart_error_handle(app_uart_evt_t * p_event)
+{
+    if (p_event->evt_type == APP_UART_COMMUNICATION_ERROR)
+    {
+        APP_ERROR_HANDLER(p_event->data.error_communication);
+    }
+    else if (p_event->evt_type == APP_UART_FIFO_ERROR)
+    {
+        APP_ERROR_HANDLER(p_event->data.error_code);
+    }
+}
 
 /**
  * @brief Function for assert macro callback.
@@ -120,6 +129,27 @@ void assert_nrf_callback(uint16_t line_num, const uint8_t * p_file_name)
     app_error_handler(DEAD_BEEF, line_num, p_file_name);
 }
 
+
+/**
+ * @brief The fault handler for the faults that occur in runtime
+ * 
+ * For debugging purposes, all errors will just be ignored for now
+ * @param id 
+ * @param pc 
+ * @param info 
+ */
+void app_error_fault_handler(uint32_t id, uint32_t pc, uint32_t info)
+{
+    #ifdef DEBUG
+    app_error_print(id, pc, info);
+    #endif
+
+    NRF_LOG_ERROR("Fault %x at %x, %x \r\n", id, pc, info);
+    NRF_LOG_FLUSH();
+    bsp_board_leds_on();
+    // TODO: Change this
+    // while (1);
+}
 
 /**@brief Function for the LEDs initialization.
  *
@@ -531,6 +561,32 @@ static void power_manage(void)
     APP_ERROR_CHECK(err_code);
 }
 
+/**
+ * @brief Default TWI handler for the TWI interface
+ */
+void twi_handler(nrf_drv_twi_evt_t const *p_event, void *p_context)
+{
+    // NRF_LOG_DEBUG("twi event!\r\n");
+    m_xfer_done = true;
+    m_xfer_result = p_event->type;
+    switch (p_event->type)
+    {
+    case NRF_DRV_TWI_EVT_DONE:
+        // NRF_LOG_DEBUG("twi xfer done\r\n");        
+        break;
+    case NRF_DRV_TWI_EVT_DATA_NACK:
+        NRF_LOG_DEBUG("twi xfer evt DATA NACK\r\n");
+        break;
+    case NRF_DRV_TWI_EVT_ADDRESS_NACK:
+        NRF_LOG_DEBUG("twi xfer evt ADDR NACK\r\n");
+        break;
+    default:
+        NRF_LOG_DEBUG("UNKNOWN twi xfer event %x\r\n", p_event->type);
+        break;
+    }
+}
+
+
 
 /**
  * @brief TWI initialization.
@@ -543,11 +599,11 @@ void twi_init (void)
        .scl                = I2C0_SCK,
        .sda                = I2C0_SDA,
        .frequency          = NRF_TWI_FREQ_100K,
-       .interrupt_priority = APP_IRQ_PRIORITY_HIGH,
+       .interrupt_priority = APP_IRQ_PRIORITY_MID,
        .clear_bus_init     = false
     };
 
-    err_code = nrf_drv_twi_init(&m_twi, &twi_config, NULL, NULL);
+    err_code = nrf_drv_twi_init(&m_twi, &twi_config, twi_handler, NULL);
     APP_ERROR_CHECK(err_code);
 
     nrf_drv_twi_enable(&m_twi);
@@ -566,42 +622,89 @@ int main(void)
 /**
 *   variable for TWI_scanner
 */
-    uint8_t address;
+    uint8_t addr;
     uint8_t sample_data;
     bool detected_device = false;
+    m_xfer_done = false;
     
-    // Initialize.
-    leds_init();
+    // Initialize hardware interfaces
     timers_init();
+
+    leds_init();
+
+    // Initialize pressure sensor
+    hx710_init((hx710_t*)&hx710_1);
+    
+    // Initialize logger unit
     err_code = NRF_LOG_INIT(NULL);
     APP_ERROR_CHECK(err_code);
+
     buttons_init();
+
+    //initialise TWI interface    
+    twi_init();
+
     ble_stack_init();
     gap_params_init();
     services_init();
     advertising_init();
     conn_params_init();
 
-    //initialise TWI interface    
-    twi_init();
+    // Init serial device
+    NRF_LOG_DEBUG("Init UART\r\n");
+    const app_uart_comm_params_t comm_params =
+      {
+          USART0_RX_PIN_NUMBER,
+          USART0_TX_PIN_NUMBER,
+          USART0_RTS_PIN_NUMBER,
+          USART0_CTS_PIN_NUMBER,
+          APP_UART_FLOW_CONTROL_DISABLED,
+          false,
+          UART_BAUDRATE_BAUDRATE_Baud115200
+      };
+
+    APP_UART_FIFO_INIT(&comm_params,
+                         UART_RX_BUF_SIZE,
+                         UART_TX_BUF_SIZE,
+                         uart_error_handle,
+                         APP_IRQ_PRIORITY_HIGH,
+                         err_code);
+
+    APP_ERROR_CHECK(err_code);
+
+    NRF_LOG_DEBUG("Toast UART\r\n");
+    uint8_t toast[] = "Welcome\r\n";
+    for (int i=0; i<(sizeof(toast)/sizeof(uint8_t)); i++){
+        while (app_uart_put(toast[i]) != NRF_SUCCESS);
+    }
+    
+    while (true) {
+        unsigned long reading = hx710_read((hx710_t*)&hx710_1);
+        char out_str[24];
+        sprintf(out_str, "%lu\r\n", reading);
+        for (int i=0; i<(strlen(out_str)); i++){
+            while (app_uart_put(out_str[i]) != NRF_SUCCESS);
+        }
+    }
 
     //execute TWI scanner
     NRF_LOG_INFO("TWI scanner activated\r\n");
-    for (address = 1; address <= TWI_ADDRESSES; address++)
+    for (addr = 1; addr <= TWI_ADDRESSES; addr++)
     {
-        err_code = nrf_drv_twi_rx(&m_twi, address, &sample_data, sizeof(sample_data));
-        if (err_code == NRF_SUCCESS)
-        {
+        m_xfer_done = false;
+        err_code = nrf_drv_twi_rx(&m_twi, addr, &sample_data, sizeof(sample_data));
+        APP_ERROR_CHECK(err_code);
+
+        while (!m_xfer_done) {}
+        if (!m_xfer_result) {
+            NRF_LOG_INFO("TWI device detected at address 0x%x.\r\n", addr);
             detected_device = true;
-            NRF_LOG_INFO("TWI device detected at address 0x%x.\r\n", address);
         }
-        NRF_LOG_FLUSH();
+        nrf_delay_ms(50);
     }
 
-    if (!detected_device)
-    {
-        NRF_LOG_INFO("No device was found.\r\n");
-        NRF_LOG_FLUSH();
+    if(!detected_device){
+        NRF_LOG_INFO("NODEV!\r\n");
     }
 
     NRF_LOG_INFO("SSD1306 test started!\r\n");
@@ -611,7 +714,6 @@ int main(void)
 
     // Start Blinky execution.
     NRF_LOG_INFO("Blinky Start!\r\n");
-    NRF_LOG_FLUSH();
     advertising_start();
 
     // Enter main loop.
@@ -625,7 +727,3 @@ int main(void)
     }
 }
 
-
-/**
- * @}
- */

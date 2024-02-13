@@ -1,3 +1,6 @@
+#ifndef __MAIN_H__
+#define __MAIN_H__
+
 #include <stdint.h>
 #include <string.h>
 #include "nordic_common.h"
@@ -21,9 +24,17 @@
 
 /* Included from twi_scanner */
 #include "app_util_platform.h"
-#include "nrf_drv_twi.h"
+#include "var.h"
 #include "ssd1306.h"
 
+/* For IO imports */ 
+#include "io.h"
+
+/* For UART Imports */
+#include "app_uart.h"
+
+/*  HX710 driver */
+#include "hx710.h"
 
 
 #define APP_TIMER_PRESCALER             0                                           /**< Value of the RTC1 PRESCALER register. */
@@ -31,4 +42,29 @@
 #define APP_TIMER_OP_QUEUE_SIZE         4                                           /**< Size of timer operation queues. */
 #define APP_TIMER_CLOCK_FREQ            32768                                       /**< Clock speed of timer signal. */
 
-static const nrf_drv_twi_t m_twi;       //define TWI instance for usage
+    /** 
+    TWI Initialisation used for TWI_Scanner
+*/
+
+
+/* TWI instance ID. */
+#define TWI_INSTANCE_ID     0
+
+/* Number of possible TWI addresses. */
+#define TWI_ADDRESSES      127
+
+
+/* TWI instance. */
+extern const nrf_drv_twi_t m_twi;
+
+/* Indicates if operation on TWI has ended. */
+extern volatile bool m_xfer_done;
+
+/* Saves the previous TWI operation result. */
+static volatile nrf_drv_twi_evt_type_t m_xfer_result;
+
+/* Sensor struct for the hx710 sensor 1 */
+extern const hx710_t hx710_1;
+
+
+#endif // __MAIN_H__
