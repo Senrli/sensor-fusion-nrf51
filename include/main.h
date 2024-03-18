@@ -53,6 +53,25 @@
 /* Number of possible TWI addresses. */
 #define TWI_ADDRESSES      127
 
+/* Enable each sensor module as a set */
+#define SENSOR_1_EN         1
+#define SENSOR_2_EN         1
+#define SENSOR_3_EN         1
+
+#if SENSOR_1_EN > 0
+/* Sensor struct for the hx710 sensor set 1 */
+extern const hx710_t hx710_1;
+#endif
+
+#if SENSOR_2_EN > 0
+/* Sensor struct for the hx710 sensor set 2 */
+extern const hx710_t hx710_2;
+#endif
+
+#if SENSOR_3_EN > 0
+/* Sensor struct for the hx710 sensor set 3 */
+extern const hx710_t hx710_3;
+#endif
 
 /* TWI instance. */
 extern const nrf_drv_twi_t m_twi;
@@ -62,9 +81,6 @@ extern volatile bool m_xfer_done;
 
 /* Saves the previous TWI operation result. */
 static volatile nrf_drv_twi_evt_type_t m_xfer_result;
-
-/* Sensor struct for the hx710 sensor 1 */
-extern const hx710_t hx710_1;
 
 
 #endif // __MAIN_H__
