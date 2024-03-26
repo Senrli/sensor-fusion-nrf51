@@ -37,7 +37,19 @@
         "utility": "c",
         "*.def": "c",
         "ssd1306_conf.h": "c",
-        "ssd1306_fonts.h": "c"
+        "ssd1306_fonts.h": "c",
+        "ble_nus_c.h": "c",
+        "ble_db_discovery.h": "c",
+        "stdlib.h": "c",
+        "sdk_common.h": "c",
+        "fstorage.h": "c",
+        "nrf_log.h": "c",
+        "nrf_soc.h": "c",
+        "ble_advertising.h": "c",
+        "ble_conn_params.h": "c",
+        "ble_cts_c.h": "c",
+        "ble_date_time.h": "c",
+        "ble_gap.h": "c"
     },
     "[c]": {
         "editor.defaultFormatter": "ms-vscode.cpptools"

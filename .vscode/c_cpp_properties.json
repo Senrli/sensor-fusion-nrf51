@@ -91,6 +91,7 @@
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/drivers_nrf/swi",
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/ble/ble_services/ble_tps",
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/ble/ble_services/ble_dis",
+                "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/ble/ble_db_discovery",
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/device",
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/ble/nrf_ble_qwr",
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/libraries/button",
@@ -118,7 +119,7 @@
                 "${workspaceFolder}/nrf51-sdk/gcc-arm-none-eabi-10.3-2021.10-mac/arm-none-eabi/include"
             ],
             "defines": [
-                "BOARD_BLE400",
+                "BOARD_CURB_SENSOR",
                 "SOFTDEVICE_PRESENT",
                 "NRF51",
                 "S130",
