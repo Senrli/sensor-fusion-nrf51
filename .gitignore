@@ -1,2 +1,5 @@
 # Build folder for the code
 _build
+
+# JLink log
+log.log
