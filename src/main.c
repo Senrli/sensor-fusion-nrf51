@@ -1,30 +1,30 @@
 /**
  * Copyright (c) 2015 - 2017, Nordic Semiconductor ASA
- * 
+ *
  * All rights reserved.
- * 
+ *
  * Redistribution and use in source and binary forms, with or without modification,
  * are permitted provided that the following conditions are met:
- * 
+ *
  * 1. Redistributions of source code must retain the above copyright notice, this
  *    list of conditions and the following disclaimer.
- * 
+ *
  * 2. Redistributions in binary form, except as embedded into a Nordic
  *    Semiconductor ASA integrated circuit in a product or a software update for
  *    such product, must reproduce the above copyright notice, this list of
  *    conditions and the following disclaimer in the documentation and/or other
  *    materials provided with the distribution.
- * 
+ *
  * 3. Neither the name of Nordic Semiconductor ASA nor the names of its
  *    contributors may be used to endorse or promote products derived from this
  *    software without specific prior written permission.
- * 
+ *
  * 4. This software, with or without modification, must only be used with a
  *    Nordic Semiconductor ASA integrated circuit.
- * 
+ *
  * 5. Any software provided in binary form under this license must not be reverse
  *    engineered, decompiled, modified and/or disassembled.
- * 
+ *
  * THIS SOFTWARE IS PROVIDED BY NORDIC SEMICONDUCTOR ASA "AS IS" AND ANY EXPRESS
  * OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
  * OF MERCHANTABILITY, NONINFRINGEMENT, AND FITNESS FOR A PARTICULAR PURPOSE ARE
@@ -35,16 +35,70 @@
  * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
  * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
  * OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- * 
- */
-
-/**
- * @brief Blinky Sample Application main file.
  *
- * This file contains the source code for a sample server application using the LED Button service.
  */
 
-#include "main.h"
+ /**
+  * @brief Blinky Sample Application main file.
+  *
+  * This file contains the source code for a sample server application using the LED Button service.
+  */
+
+#include <stdint.h>
+#include <string.h>
+#include "nordic_common.h"
+#include "nrf.h"
+#include "app_error.h"
+#include "ble.h"
+#include "ble_hci.h"
+#include "ble_srv_common.h"
+#include "ble_conn_params.h"
+#include "softdevice_handler.h"
+#include "app_timer.h"
+#include "app_button.h"
+#include "nrf_drv_clock.h"
+
+#include "bsp.h"
+#include "ble_gap.h"
+
+#define NRF_LOG_MODULE_NAME "MAIN"
+#define NRF_LOG_DEBUG_COLOR 6
+#define NRF_LOG_INFO_COLOR 6
+
+#include "nrf_log.h"
+#include "nrf_log_ctrl.h"
+
+/* Included from twi_scanner */
+#include "app_util_platform.h"
+
+/* For IO imports */ 
+#include "io.h"
+
+/* For UART Imports */
+#include "app_uart.h"
+
+/*  HX710 driver */
+#include "hx710.h"
+
+/* BLE Advertising Services*/
+#include "ble_advdata.h"
+#include "ble_advertising.h"
+
+/* BLE services */
+#include "ble_css.h"
+#include "ble_dis.h"
+#include "ble_cts_c.h"
+
+/* Utilities */
+#include "moving_avg.h"
+#include "timestamp.h"
+#include "nrf_delay.h"
+#include "sensor.h"
+
+#define APP_TIMER_PRESCALER             0                                           /**< Value of the RTC1 PRESCALER register. */
+#define APP_TIMER_MAX_TIMERS            6                                           /**< Maximum number of simultaneously created timers. */
+#define APP_TIMER_OP_QUEUE_SIZE         4                                           /**< Size of timer operation queues. */
+#define APP_TIMER_CLOCK_FREQ            32768                                       /**< Clock speed of timer signal. */
 
 
 #define CENTRAL_LINK_COUNT              0                                           /**< Number of central links used by the application. When changing this number remember to adjust the RAM settings*/
@@ -59,10 +113,18 @@
 #define ADVERTISING_LED_PIN             BSP_BOARD_LED_0                             /**< Is on when device is advertising. */
 #define CONNECTED_LED_PIN               BSP_BOARD_LED_1                             /**< Is on when device has connected. */
 
+#define POWER_LED_PIN                   BSP_BOARD_LED_0                             /**< Is on when device is advertising. */
+#define STRIKE_LED_PIN                  BSP_BOARD_LED_1                             /**< Is on when device has connected. */
+
 #define LEDBUTTON_LED_PIN               BSP_BOARD_LED_2                             /**< LED to be toggled with the help of the LED Button Service. */
 #define LEDBUTTON_BUTTON_PIN            BSP_BUTTON_0                                /**< Button that will trigger the notification event with the LED Button Service */
 
-#define DEVICE_NAME                     "Nordic_Blinky"                             /**< Name of device. Will be included in the advertising data. */
+#define DEVICE_NAME                     "Curb Strike Comms"                         /**< Name of device. Will be included in the advertising data. */
+#define MANUFACTURER_NAME               "SUTDCapstoneS48-2023"                       /**< Manufacturer. Will be passed to Device Information Service. */
+#define MODEL_NUM                       "COMMSV0.1"                            /**< Model number. Will be passed to Device Information Service. */
+#define MANUFACTURER_ID                 0x1122334455                                /**< Manufacturer ID, part of System ID. Will be passed to Device Information Service. */
+#define ORG_UNIQUE_ID                   0x667788                                    /**< Organizational Unique ID, part of System ID. Will be passed to Device Information Service. */
+
 
 #define APP_ADV_INTERVAL                64                                          /**< The advertising interval (in units of 0.625 ms; this value corresponds to 40 ms). */
 #define APP_ADV_TIMEOUT_IN_SECONDS      BLE_GAP_ADV_TIMEOUT_GENERAL_UNLIMITED       /**< The advertising time-out (in units of seconds). When set to 0, we will never time out. */
@@ -81,36 +143,133 @@
 
 #define DEAD_BEEF                       0xDEADBEEF                                  /**< Value used as error code on stack dump, can be used to identify stack location on stack unwind. */
 
+#define SYS_TIMER_DELAY             APP_TIMER_TICKS(10000, APP_TIMER_PRESCALER)  /**< Delay after connection until security request is sent, if necessary (ticks). */
+#define POWER_LED_TIMER_DELAY       APP_TIMER_TICKS(500, APP_TIMER_PRESCALER) 
+#define STRIKE_LED_TIMER_DELAY      APP_TIMER_TICKS(2000, APP_TIMER_PRESCALER) 
+#define SENSOR_INIT_TIMER_DELAY     APP_TIMER_TICKS(5000, APP_TIMER_PRESCALER) 
+
+APP_TIMER_DEF(sys_timer);                                                       /* Global log timer instance */
+APP_TIMER_DEF(power_led_timer);                                                 /* power led timer */
+APP_TIMER_DEF(strike_led_timer);                                                /* curb strike led timer */    
+APP_TIMER_DEF(sensor_init_timer);                                               /* sensor initialization timer */
+
 static uint16_t                         m_conn_handle = BLE_CONN_HANDLE_INVALID;    /**< Handle of the current connection. */
-static ble_lbs_t                        m_lbs;                                      /**< LED Button Service instance. */
-
-/* TWI instance. */
-const nrf_drv_twi_t m_twi = NRF_DRV_TWI_INSTANCE(TWI_INSTANCE_ID);
-
-/* Indicates if operation on TWI has ended. */
-volatile bool m_xfer_done = false;
-
-/* HX710 sensor 1*/
-const hx710_t hx710_1 = {HX710_1_CLK, HX710_1_DAT};
+static ble_css_t                        m_css;                                      /**< LED Button Service instance. */
+static ble_uuid_t                       m_adv_uuids[] = {{CSS_UUID_SERVICE, BLE_UUID_TYPE_VENDOR_BEGIN},
+                                                         {BLE_UUID_DEVICE_INFORMATION_SERVICE, BLE_UUID_TYPE_BLE}};  /**< Universally unique service identifier. */
 
 /* Macro definitions for the Serial interface */
-
 #define MAX_TEST_DATA_BYTES     (15U)                /**< max number of test bytes to be used for tx and rx. */
 #define UART_TX_BUF_SIZE 256                         /**< UART TX buffer size. */
 #define UART_RX_BUF_SIZE 256                         /**< UART RX buffer size. */
 
-/* Error handler for the serial interface */
-void uart_error_handle(app_uart_evt_t * p_event)
+/* Enable each sensor module as a set */
+#define SENSOR_1_EN         1
+#define SENSOR_2_EN         1
+#define SENSOR_3_EN         1
+#define SENSOR_GROUP_ELEM   2
+#define SENSOR_COUNT ((SENSOR_1_EN > 0) + (SENSOR_2_EN > 0) + (SENSOR_3_EN > 0)) * SENSOR_GROUP_ELEM
+
+
+
+#if SENSOR_1_EN > 0
+/* Sensor struct for the hx710 sensor set 1 */
+static hx710_t hx710_1_1;
+static hx710_t hx710_1_2;
+#endif
+
+#if SENSOR_2_EN > 0
+/* Sensor struct for the hx710 sensor set 2 */
+static hx710_t hx710_2_1;
+static hx710_t hx710_2_2;
+#endif
+
+#if SENSOR_3_EN > 0
+/* Sensor struct for the hx710 sensor set 3 */
+static hx710_t hx710_3_1;
+static hx710_t hx710_3_2;
+#endif
+
+/* Array of pointers to hx710_t structs */
+const hx710_t *sensor_pointers[SENSOR_COUNT] = {
+#if SENSOR_1_EN > 0
+    &hx710_1_1,
+    &hx710_1_2,
+#endif
+#if SENSOR_2_EN > 0
+    &hx710_2_1,
+    &hx710_2_2,
+#endif
+#if SENSOR_3_EN > 0
+    &hx710_3_1,
+    &hx710_3_2,
+#endif
+};
+
+
+/* Definitions for curb strike detection logic */
+#define GRAD 400          /* Set gradient for the triggering */
+
+
+  /* HX710 sensor 1*/
+static hx710_t hx710_1 = { HX710_1_CLK, HX710_1_DAT };
+
+static moving_avg_t avg_arr_1;                             /* Initialisation of the moving average obj for curb strike */
+
+/* Sensor 1 Struct */
+static sensor_t sensor_1 = {&hx710_1, "sensor1", &avg_arr_1, 0, 0, 0};
+
+static volatile int is_init = 0; /* Flag to signify the initialization phase for sensors, no reading shall be registered as strike*/
+
+/**@brief   Function for handling app_uart events.
+ *
+ * @details This function will receive a single character from the app_uart module and append it to
+ *          a string. The string will be be sent over BLE when the last character received was a
+ *          'new line' i.e '\r\n' (hex 0x0D) or if the string has reached a length of
+ *          @ref NUS_MAX_DATA_LENGTH.
+ */
+/**@snippet [Handling the data received over UART] */
+void uart_event_handle(app_uart_evt_t * p_event)
 {
-    if (p_event->evt_type == APP_UART_COMMUNICATION_ERROR)
+    static uint8_t data_array[MAX_TEST_DATA_BYTES];
+    static uint8_t index = 0;
+    uint32_t       err_code;
+
+    switch (p_event->evt_type)
     {
-        APP_ERROR_HANDLER(p_event->data.error_communication);
-    }
-    else if (p_event->evt_type == APP_UART_FIFO_ERROR)
-    {
-        APP_ERROR_HANDLER(p_event->data.error_code);
+        case APP_UART_DATA_READY:
+            NRF_LOG_DEBUG("Serial New data\r\n");
+            UNUSED_VARIABLE(app_uart_get(&data_array[index]));
+            index++;
+
+            UNUSED_VARIABLE(err_code);
+
+            // if ((data_array[index - 1] == '\n') || (index >= (MAX_TEST_DATA_BYTES)))
+            // {
+            //     err_code = ble_nus_string_send(&m_nus, data_array, index);
+            //     if (err_code != NRF_ERROR_INVALID_STATE)
+            //     {
+            //         APP_ERROR_CHECK(err_code);
+            //     }
+
+            //     index = 0;
+            // }
+            break;
+
+        case APP_UART_COMMUNICATION_ERROR:
+            NRF_LOG_ERROR("Serial COMM ERR\r\n");
+            APP_ERROR_HANDLER(p_event->data.error_communication);
+            break;
+
+        case APP_UART_FIFO_ERROR:
+            APP_ERROR_HANDLER(p_event->data.error_code);
+            break;
+
+        default:
+            break;
     }
 }
+/**@snippet [Handling the data received over UART] */
 
 /**
  * @brief Function for assert macro callback.
@@ -124,7 +283,7 @@ void uart_error_handle(app_uart_evt_t * p_event)
  * @param[in] line_num    Line number of the failing ASSERT call.
  * @param[in] p_file_name File name of the failing ASSERT call.
  */
-void assert_nrf_callback(uint16_t line_num, const uint8_t * p_file_name)
+void assert_nrf_callback(uint16_t line_num, const uint8_t* p_file_name)
 {
     app_error_handler(DEAD_BEEF, line_num, p_file_name);
 }
@@ -132,17 +291,17 @@ void assert_nrf_callback(uint16_t line_num, const uint8_t * p_file_name)
 
 /**
  * @brief The fault handler for the faults that occur in runtime
- * 
+ *
  * For debugging purposes, all errors will just be ignored for now
- * @param id 
- * @param pc 
- * @param info 
+ * @param id
+ * @param pc
+ * @param info
  */
 void app_error_fault_handler(uint32_t id, uint32_t pc, uint32_t info)
 {
-    #ifdef DEBUG
+#ifdef DEBUG
     app_error_print(id, pc, info);
-    #endif
+#endif
 
     NRF_LOG_ERROR("Fault %x at %x, %x \r\n", id, pc, info);
     NRF_LOG_FLUSH();
@@ -151,14 +310,134 @@ void app_error_fault_handler(uint32_t id, uint32_t pc, uint32_t info)
     // while (1);
 }
 
+/**@brief Function for handling the main timer time-out.
+ *
+ * @details This function will be called each time the main timer expires.
+ *
+ * @param[in] p_context  Pointer used for passing some arbitrary information (context) from the
+ *                       app_start_timer() call to the time-out handler.
+ */
+static void sys_timer_timeout_handler(void * p_context)
+{
+    // uint32_t             err_code;
+
+    // NRF_LOG_DEBUG("sys timer timeout!\r\n");
+}
+
+/**@brief Function for handling the power led time-out.
+ *
+ * @details This function will be called each time the power led timer expires.
+ *
+ * @param[in] p_context  Pointer used for passing some arbitrary information (context) from the
+ *                       app_start_timer() call to the time-out handler.
+ */
+static void power_led_timer_timeout_handler(void * p_context)
+{
+    // uint32_t             err_code;
+
+    // NRF_LOG_DEBUG("sys timer timeout!\r\n");
+    bsp_board_led_invert(POWER_LED_PIN);
+
+}
+
+/**@brief Function for handling the curb strike led time-out.
+ *
+ * @details This function will be called each time the strike led timer expires.
+ *
+ * @param[in] p_context  Pointer used for passing some arbitrary information (context) from the
+ *                       app_start_timer() call to the time-out handler.
+ */
+static void strike_led_timer_timeout_handler(void * p_context)
+{
+    // uint32_t             err_code;
+
+    // NRF_LOG_DEBUG("sys timer timeout!\r\n");
+    bsp_board_led_off(STRIKE_LED_PIN);
+}
+
+/**@brief Function for handling the sensor init time-out.
+ *
+ * @details This function will be called each time the strike led timer expires.
+ *
+ * @param[in] p_context  Pointer used for passing some arbitrary information (context) from the
+ *                       app_start_timer() call to the time-out handler.
+ */
+static void sensor_init_timer_timeout_handler(void * p_context)
+{
+    // uint32_t             err_code;
+
+    // NRF_LOG_DEBUG("sys timer timeout!\r\n");
+    is_init = 0;
+}
+
+
+// TODO: remove this comment block after testing finish
+// /**@brief Function for putting the chip into sleep mode.
+//  *
+//  * @note This function will not return.
+//  */
+// static void sleep_mode_enter(void)
+// {
+//     uint32_t err_code = bsp_indication_set(BSP_INDICATE_IDLE);
+//     APP_ERROR_CHECK(err_code);
+
+//     // Prepare wakeup buttons.
+//     err_code = bsp_btn_ble_sleep_mode_prepare();
+//     APP_ERROR_CHECK(err_code);
+
+//     // Go to system-off mode (this function will not return; wakeup will cause a reset).
+//     err_code = sd_power_system_off();
+//     APP_ERROR_CHECK(err_code);
+// }
+
+/**@brief Function for handling advertising events.
+ *
+ * @details This function will be called for advertising events which are passed to the application.
+ *
+ * @param[in] ble_adv_evt  Advertising event.
+ */
+static void on_adv_evt(ble_adv_evt_t ble_adv_evt)
+{
+    uint32_t err_code;
+    NRF_LOG_DEBUG("on_adv_evt: %d\r\n", ble_adv_evt);
+    switch (ble_adv_evt)
+    {
+    case BLE_ADV_EVT_FAST:
+        err_code = bsp_indication_set(BSP_INDICATE_ADVERTISING);
+        APP_ERROR_CHECK(err_code);
+        break;
+    case BLE_ADV_EVT_IDLE:
+        // TODO: remove the comment after testing
+        //sleep_mode_enter();
+        break;
+    default:
+        break;
+    }
+}
+
 /**@brief Function for the LEDs initialization.
  *
  * @details Initializes all LEDs used by the application.
  */
 static void leds_init(void)
 {
+    uint32_t err_code;
+
     bsp_board_leds_init();
+    bsp_board_led_on(POWER_LED_PIN);
+    err_code = app_timer_start(power_led_timer, POWER_LED_TIMER_DELAY, NULL);
+    APP_ERROR_CHECK(err_code);
 }
+
+// /** @brief Function starting the internal LFCLK XTAL oscillator.
+//  */
+// static void lfclk_config(void)
+// {
+//     ret_code_t err_code = nrf_drv_clock_init();
+//     APP_ERROR_CHECK(err_code);
+
+//     nrf_drv_clock_lfclk_request(NULL);
+// }
 
 
 /**@brief Function for the Timer initialization.
@@ -167,9 +446,84 @@ static void leds_init(void)
  */
 static void timers_init(void)
 {
+    uint32_t err_code;
+
     // Initialize timer module, making it use the scheduler
     APP_TIMER_INIT(APP_TIMER_PRESCALER, APP_TIMER_OP_QUEUE_SIZE, false);
+
+    // NRF_LOG_DEBUG("timer: %ld\r\n", app_timer_cnt_get());
+
+    // Create security request timer.
+    err_code = app_timer_create(&sys_timer,
+                                APP_TIMER_MODE_REPEATED,
+                                sys_timer_timeout_handler);
+    APP_ERROR_CHECK(err_code);
+
+    err_code = app_timer_start(sys_timer, SYS_TIMER_DELAY, NULL);
+    APP_ERROR_CHECK(err_code);
+
+    // Create security request timer.
+    err_code = app_timer_create(&power_led_timer,
+                                APP_TIMER_MODE_REPEATED,
+                                power_led_timer_timeout_handler);
+    APP_ERROR_CHECK(err_code);
+
+    // err_code = app_timer_start(power_led_timer, POWER_LED_TIMER_DELAY, NULL);
+    // APP_ERROR_CHECK(err_code);
+
+    // Create security request timer.
+    err_code = app_timer_create(&strike_led_timer,
+                                APP_TIMER_MODE_SINGLE_SHOT,
+                                strike_led_timer_timeout_handler);
+    APP_ERROR_CHECK(err_code);
+
+    // err_code = app_timer_start(strike_led_timer, STRIKE_LED_TIMER_DELAY, NULL);
+    // APP_ERROR_CHECK(err_code);
+
+    // Create security request timer.
+    err_code = app_timer_create(&sensor_init_timer,
+                                APP_TIMER_MODE_SINGLE_SHOT,
+                                sensor_init_timer_timeout_handler);
+    APP_ERROR_CHECK(err_code);
+
+    
+
 }
+
+/**@brief  Function for initializing the UART module.
+ */
+/**@snippet [UART Initialization] */
+static void uart_init(void)
+{   
+
+    uint32_t                     err_code;
+    const app_uart_comm_params_t comm_params =
+    {
+        USART0_RX_PIN_NUMBER,
+        USART0_TX_PIN_NUMBER,
+        USART0_RTS_PIN_NUMBER,
+        USART0_CTS_PIN_NUMBER,
+        USART0_HWFC,
+        false,
+        UART_BAUDRATE_BAUDRATE_Baud115200
+    };
+
+    // Put the tx pullup 
+    // Change all the input pins to pullup
+    // Changed the SDK
+    // Refer to the link https://www.cnblogs.com/TorryLong/p/13631540.html
+    // nrf_gpio_cfg_input(USART0_RX_PIN_NUMBER, NRF_GPIO_PIN_PULLUP);
+
+    APP_UART_FIFO_INIT( &comm_params,
+                       UART_RX_BUF_SIZE,
+                       UART_TX_BUF_SIZE,
+                       uart_event_handle,
+                       APP_IRQ_PRIORITY_LOWEST,
+                       err_code);
+
+    APP_ERROR_CHECK(err_code);
+}
+/**@snippet [UART Initialization] */
 
 
 /**@brief Function for the GAP initialization.
@@ -186,16 +540,16 @@ static void gap_params_init(void)
     BLE_GAP_CONN_SEC_MODE_SET_OPEN(&sec_mode);
 
     err_code = sd_ble_gap_device_name_set(&sec_mode,
-                                          (const uint8_t *)DEVICE_NAME,
-                                          strlen(DEVICE_NAME));
+        (const uint8_t*)DEVICE_NAME,
+        strlen(DEVICE_NAME));
     APP_ERROR_CHECK(err_code);
 
     memset(&gap_conn_params, 0, sizeof(gap_conn_params));
 
     gap_conn_params.min_conn_interval = MIN_CONN_INTERVAL;
     gap_conn_params.max_conn_interval = MAX_CONN_INTERVAL;
-    gap_conn_params.slave_latency     = SLAVE_LATENCY;
-    gap_conn_params.conn_sup_timeout  = CONN_SUP_TIMEOUT;
+    gap_conn_params.slave_latency = SLAVE_LATENCY;
+    gap_conn_params.conn_sup_timeout = CONN_SUP_TIMEOUT;
 
     err_code = sd_ble_gap_ppcp_set(&gap_conn_params);
     APP_ERROR_CHECK(err_code);
@@ -203,52 +557,44 @@ static void gap_params_init(void)
 
 
 /**@brief Function for initializing the Advertising functionality.
- *
- * @details Encodes the required advertising data and passes it to the stack.
- *          Also builds a structure to be passed to the stack when starting advertising.
  */
 static void advertising_init(void)
 {
-    uint32_t      err_code;
-    ble_advdata_t advdata;
-    ble_advdata_t scanrsp;
+    uint32_t               err_code;
+    ble_advdata_t          advdata;
+    ble_advdata_t          scanrsp;
+    ble_adv_modes_config_t options;
 
-    ble_uuid_t adv_uuids[] = {{LBS_UUID_SERVICE, m_lbs.uuid_type}};
-
-    // Build and set advertising data
+    // Build advertising data struct to pass into @ref ble_advertising_init.
     memset(&advdata, 0, sizeof(advdata));
-
-    advdata.name_type          = BLE_ADVDATA_FULL_NAME;
-    advdata.include_appearance = true;
-    advdata.flags              = BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE;
-
+    advdata.name_type = BLE_ADVDATA_FULL_NAME;
+    advdata.include_appearance = false;
+    advdata.flags = BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE;
 
     memset(&scanrsp, 0, sizeof(scanrsp));
-    scanrsp.uuids_complete.uuid_cnt = sizeof(adv_uuids) / sizeof(adv_uuids[0]);
-    scanrsp.uuids_complete.p_uuids  = adv_uuids;
+    scanrsp.uuids_complete.uuid_cnt = sizeof(m_adv_uuids) / sizeof(m_adv_uuids[0]);
+    scanrsp.uuids_complete.p_uuids = m_adv_uuids;
 
-    err_code = ble_advdata_set(&advdata, &scanrsp);
+    memset(&options, 0, sizeof(options));
+    options.ble_adv_fast_enabled = true;
+    options.ble_adv_fast_interval = APP_ADV_INTERVAL;
+    options.ble_adv_fast_timeout = APP_ADV_TIMEOUT_IN_SECONDS;
+
+    err_code = ble_advertising_init(&advdata, &scanrsp, &options, on_adv_evt, NULL);
     APP_ERROR_CHECK(err_code);
 }
 
 
-/**@brief Function for handling write events to the LED characteristic.
+
+
+/**@brief Function for handling write events to the sensor last strike characteristic.
  *
- * @param[in] p_lbs     Instance of LED Button Service to which the write applies.
- * @param[in] led_state Written/desired state of the LED.
+ * @param[in] p_lbs     Instance of Curb Strike Service to which the write applies.
+ * @param[in] newtime   Written value to trigger the reset of time.
  */
-static void led_write_handler(ble_lbs_t * p_lbs, uint8_t led_state)
+static void sensor_last_strike_write_handler(ble_css_t* p_css, uint8_t newtime)
 {
-    if (led_state)
-    {
-        bsp_board_led_on(LEDBUTTON_LED_PIN);
-        NRF_LOG_INFO("Received LED ON!\r\n");
-    }
-    else
-    {
-        bsp_board_led_off(LEDBUTTON_LED_PIN);
-        NRF_LOG_INFO("Received LED OFF!\r\n");
-    }
+    NRF_LOG_INFO("Reset Last Strike Time!\r\n");
 }
 
 
@@ -257,11 +603,33 @@ static void led_write_handler(ble_lbs_t * p_lbs, uint8_t led_state)
 static void services_init(void)
 {
     uint32_t       err_code;
-    ble_lbs_init_t init;
+    ble_css_init_t css_init;
+    ble_dis_init_t   dis_init;
+    ble_dis_sys_id_t sys_id;
 
-    init.led_write_handler = led_write_handler;
+    // Initialize Device Information Service.
+    memset(&dis_init, 0, sizeof(dis_init));
 
-    err_code = ble_lbs_init(&m_lbs, &init);
+    ble_srv_ascii_to_utf8(&dis_init.manufact_name_str, MANUFACTURER_NAME);
+    ble_srv_ascii_to_utf8(&dis_init.model_num_str, MODEL_NUM);
+
+    sys_id.manufacturer_id            = MANUFACTURER_ID;
+    sys_id.organizationally_unique_id = ORG_UNIQUE_ID;
+    dis_init.p_sys_id                 = &sys_id;
+
+    BLE_GAP_CONN_SEC_MODE_SET_OPEN(&dis_init.dis_attr_md.read_perm);
+    BLE_GAP_CONN_SEC_MODE_SET_NO_ACCESS(&dis_init.dis_attr_md.write_perm);
+
+    err_code = ble_dis_init(&dis_init);
+    APP_ERROR_CHECK(err_code);
+
+    // Intialize Curb Strike Service
+    css_init.sensor_last_strike_write_handler = sensor_last_strike_write_handler;
+    css_init.sensor_id = sensor_1.name;
+    css_init.sensor_id_len = strlen(sensor_1.name);
+    css_init.sensor_reading_ptr = &((&sensor_1)->strike);
+
+    err_code = ble_css_init(&m_css, &css_init);
     APP_ERROR_CHECK(err_code);
 }
 
@@ -277,7 +645,7 @@ static void services_init(void)
  *
  * @param[in] p_evt  Event received from the Connection Parameters Module.
  */
-static void on_conn_params_evt(ble_conn_params_evt_t * p_evt)
+static void on_conn_params_evt(ble_conn_params_evt_t* p_evt)
 {
     uint32_t err_code;
 
@@ -308,79 +676,80 @@ static void conn_params_init(void)
 
     memset(&cp_init, 0, sizeof(cp_init));
 
-    cp_init.p_conn_params                  = NULL;
+    cp_init.p_conn_params = NULL;
     cp_init.first_conn_params_update_delay = FIRST_CONN_PARAMS_UPDATE_DELAY;
-    cp_init.next_conn_params_update_delay  = NEXT_CONN_PARAMS_UPDATE_DELAY;
-    cp_init.max_conn_params_update_count   = MAX_CONN_PARAMS_UPDATE_COUNT;
-    cp_init.start_on_notify_cccd_handle    = BLE_GATT_HANDLE_INVALID;
-    cp_init.disconnect_on_fail             = false;
-    cp_init.evt_handler                    = on_conn_params_evt;
-    cp_init.error_handler                  = conn_params_error_handler;
+    cp_init.next_conn_params_update_delay = NEXT_CONN_PARAMS_UPDATE_DELAY;
+    cp_init.max_conn_params_update_count = MAX_CONN_PARAMS_UPDATE_COUNT;
+    cp_init.start_on_notify_cccd_handle = BLE_GATT_HANDLE_INVALID;
+    cp_init.disconnect_on_fail = false;
+    cp_init.evt_handler = on_conn_params_evt;
+    cp_init.error_handler = conn_params_error_handler;
 
     err_code = ble_conn_params_init(&cp_init);
     APP_ERROR_CHECK(err_code);
 }
 
-    
-/**@brief Function for starting advertising.
- */
-static void advertising_start(void)
-{
-    uint32_t             err_code;
-    ble_gap_adv_params_t adv_params;
 
-    // Start advertising
-    memset(&adv_params, 0, sizeof(adv_params));
+// /**@brief Function for starting advertising.
+//  */
+// static void advertising_start(void)
+// {
+//     uint32_t             err_code;
+//     ble_gap_adv_params_t adv_params;
 
-    adv_params.type        = BLE_GAP_ADV_TYPE_ADV_IND;
-    adv_params.p_peer_addr = NULL;
-    adv_params.fp          = BLE_GAP_ADV_FP_ANY;
-    adv_params.interval    = APP_ADV_INTERVAL;
-    adv_params.timeout     = APP_ADV_TIMEOUT_IN_SECONDS;
+//     // Start advertising
+//     memset(&adv_params, 0, sizeof(adv_params));
 
-    err_code = sd_ble_gap_adv_start(&adv_params);
-    APP_ERROR_CHECK(err_code);
-    bsp_board_led_on(ADVERTISING_LED_PIN);
-}
+//     adv_params.type        = BLE_GAP_ADV_TYPE_ADV_IND;
+//     adv_params.p_peer_addr = NULL;
+//     adv_params.fp          = BLE_GAP_ADV_FP_ANY;
+//     adv_params.interval    = APP_ADV_INTERVAL;
+//     adv_params.timeout     = APP_ADV_TIMEOUT_IN_SECONDS;
+
+//     err_code = sd_ble_gap_adv_start(&adv_params);
+//     APP_ERROR_CHECK(err_code);
+//     bsp_board_led_on(ADVERTISING_LED_PIN);
+// }
 
 
 /**@brief Function for handling the Application's BLE stack events.
  *
  * @param[in] p_ble_evt  Bluetooth stack event.
  */
-static void on_ble_evt(ble_evt_t * p_ble_evt)
+static void on_ble_evt(ble_evt_t* p_ble_evt)
 {
     uint32_t err_code;
 
     switch (p_ble_evt->header.evt_id)
     {
         case BLE_GAP_EVT_CONNECTED:
-            NRF_LOG_INFO("Connected\r\n");
-            bsp_board_led_on(CONNECTED_LED_PIN);
-            bsp_board_led_off(ADVERTISING_LED_PIN);
-            m_conn_handle = p_ble_evt->evt.gap_evt.conn_handle;
-
-            err_code = app_button_enable();
+            NRF_LOG_DEBUG("BLE_GAP_EVT_CONNECTED\r\n");
+            bsp_board_led_off(POWER_LED_PIN);
+            err_code = bsp_indication_set(BSP_INDICATE_CONNECTED);
             APP_ERROR_CHECK(err_code);
+            err_code = app_timer_stop(power_led_timer);
+            APP_ERROR_CHECK(err_code);
+            m_conn_handle = p_ble_evt->evt.gap_evt.conn_handle;
             break; // BLE_GAP_EVT_CONNECTED
 
         case BLE_GAP_EVT_DISCONNECTED:
-            NRF_LOG_INFO("Disconnected\r\n");
-            bsp_board_led_off(CONNECTED_LED_PIN);
-            m_conn_handle = BLE_CONN_HANDLE_INVALID;
-
-            err_code = app_button_disable();
+            NRF_LOG_DEBUG("BLE_GAP_EVT_CONNECTED\r\n");
+            err_code = bsp_indication_set(BSP_INDICATE_IDLE);
             APP_ERROR_CHECK(err_code);
-
-            advertising_start();
+            err_code = app_timer_start(power_led_timer, POWER_LED_TIMER_DELAY, NULL);
+            APP_ERROR_CHECK(err_code);
+            m_conn_handle = BLE_CONN_HANDLE_INVALID;
             break; // BLE_GAP_EVT_DISCONNECTED
+
+        case BLE_EVT_TX_COMPLETE:
+            bsp_board_led_off(POWER_LED_PIN);
+            err_code = app_timer_stop(power_led_timer);
+            APP_ERROR_CHECK(err_code);
+            break;
 
         case BLE_GAP_EVT_SEC_PARAMS_REQUEST:
             // Pairing not supported
-            err_code = sd_ble_gap_sec_params_reply(m_conn_handle,
-                                                   BLE_GAP_SEC_STATUS_PAIRING_NOT_SUPP,
-                                                   NULL,
-                                                   NULL);
+            err_code = sd_ble_gap_sec_params_reply(m_conn_handle, BLE_GAP_SEC_STATUS_PAIRING_NOT_SUPP, NULL, NULL);
             APP_ERROR_CHECK(err_code);
             break; // BLE_GAP_EVT_SEC_PARAMS_REQUEST
 
@@ -392,7 +761,6 @@ static void on_ble_evt(ble_evt_t * p_ble_evt)
 
         case BLE_GATTC_EVT_TIMEOUT:
             // Disconnect on GATT Client timeout event.
-            NRF_LOG_DEBUG("GATT Client Timeout.\r\n");
             err_code = sd_ble_gap_disconnect(p_ble_evt->evt.gattc_evt.conn_handle,
                                              BLE_HCI_REMOTE_USER_TERMINATED_CONNECTION);
             APP_ERROR_CHECK(err_code);
@@ -400,7 +768,6 @@ static void on_ble_evt(ble_evt_t * p_ble_evt)
 
         case BLE_GATTS_EVT_TIMEOUT:
             // Disconnect on GATT Server timeout event.
-            NRF_LOG_DEBUG("GATT Server Timeout.\r\n");
             err_code = sd_ble_gap_disconnect(p_ble_evt->evt.gatts_evt.conn_handle,
                                              BLE_HCI_REMOTE_USER_TERMINATED_CONNECTION);
             APP_ERROR_CHECK(err_code);
@@ -462,11 +829,16 @@ static void on_ble_evt(ble_evt_t * p_ble_evt)
  *
  * @param[in] p_ble_evt  Bluetooth stack event.
  */
-static void ble_evt_dispatch(ble_evt_t * p_ble_evt)
+static void ble_evt_dispatch(ble_evt_t* p_ble_evt)
 {
+    /* BLE Event handler for the Main App */
     on_ble_evt(p_ble_evt);
+    /* Connection Parameters Nego handler */
     ble_conn_params_on_ble_evt(p_ble_evt);
-    ble_lbs_on_ble_evt(&m_lbs, p_ble_evt);
+    /* Curb strike service handler */
+    ble_css_on_ble_evt(&m_css, p_ble_evt);
+    /* Advertising module callback handler */
+    ble_advertising_on_ble_evt(p_ble_evt);
 }
 
 
@@ -485,8 +857,8 @@ static void ble_stack_init(void)
 
     ble_enable_params_t ble_enable_params;
     err_code = softdevice_enable_get_default_config(CENTRAL_LINK_COUNT,
-                                                    PERIPHERAL_LINK_COUNT,
-                                                    &ble_enable_params);
+        PERIPHERAL_LINK_COUNT,
+        &ble_enable_params);
     APP_ERROR_CHECK(err_code);
 
     //Check the ram settings against the used number of links
@@ -511,25 +883,27 @@ static void ble_stack_init(void)
  * @param[in] button_action The button action (press/release).
  */
 static void button_event_handler(uint8_t pin_no, uint8_t button_action)
-{
-    uint32_t err_code;
+{   
+    // TODO: uncomment this after implemented
+    // uint32_t err_code;
 
     switch (pin_no)
     {
-        case LEDBUTTON_BUTTON_PIN:
-            NRF_LOG_INFO("Send button state change.\r\n");            
-            err_code = ble_lbs_on_button_change(&m_lbs, button_action);
-            if (err_code != NRF_SUCCESS &&
-                err_code != BLE_ERROR_INVALID_CONN_HANDLE &&
-                err_code != NRF_ERROR_INVALID_STATE)
-            {
-                APP_ERROR_CHECK(err_code);
-            }
-            break;
+    case LEDBUTTON_BUTTON_PIN:
+        NRF_LOG_INFO("Send button state change.\r\n");
+        //FIXME: Remove comment after tested the logic
+        // err_code = ble_lbs_on_button_change(&m_css, button_action);
+        // if (err_code != NRF_SUCCESS &&
+        //     err_code != BLE_ERROR_INVALID_CONN_HANDLE &&
+        //     err_code != NRF_ERROR_INVALID_STATE)
+        // {
+        //     APP_ERROR_CHECK(err_code);
+        // }
+        break;
 
-        default:
-            APP_ERROR_HANDLER(pin_no);
-            break;
+    default:
+        APP_ERROR_HANDLER(pin_no);
+        break;
     }
 }
 
@@ -546,68 +920,24 @@ static void buttons_init(void)
         {LEDBUTTON_BUTTON_PIN, false, BUTTON_PULL, button_event_handler}
     };
 
-    err_code = app_button_init(buttons, sizeof(buttons) / sizeof(buttons[0]),
-                               BUTTON_DETECTION_DELAY);
+    err_code = app_button_init(
+        buttons,
+        sizeof(buttons) / sizeof(buttons[0]),
+        BUTTON_DETECTION_DELAY
+    );
     APP_ERROR_CHECK(err_code);
 }
 
 
-/**@brief Function for the Power Manager.
- */
-static void power_manage(void)
-{
-    uint32_t err_code = sd_app_evt_wait();
+// /**@brief Function for the Power Manager.
+//  */
+// static void power_manage(void)
+// {
+//     uint32_t err_code = sd_app_evt_wait();
 
-    APP_ERROR_CHECK(err_code);
-}
+//     APP_ERROR_CHECK(err_code);
+// }
 
-/**
- * @brief Default TWI handler for the TWI interface
- */
-void twi_handler(nrf_drv_twi_evt_t const *p_event, void *p_context)
-{
-    // NRF_LOG_DEBUG("twi event!\r\n");
-    m_xfer_done = true;
-    m_xfer_result = p_event->type;
-    switch (p_event->type)
-    {
-    case NRF_DRV_TWI_EVT_DONE:
-        // NRF_LOG_DEBUG("twi xfer done\r\n");        
-        break;
-    case NRF_DRV_TWI_EVT_DATA_NACK:
-        NRF_LOG_DEBUG("twi xfer evt DATA NACK\r\n");
-        break;
-    case NRF_DRV_TWI_EVT_ADDRESS_NACK:
-        NRF_LOG_DEBUG("twi xfer evt ADDR NACK\r\n");
-        break;
-    default:
-        NRF_LOG_DEBUG("UNKNOWN twi xfer event %x\r\n", p_event->type);
-        break;
-    }
-}
-
-
-
-/**
- * @brief TWI initialization.
- */
-void twi_init (void)
-{
-    ret_code_t err_code;
-
-    const nrf_drv_twi_config_t twi_config = {
-       .scl                = I2C0_SCK,
-       .sda                = I2C0_SDA,
-       .frequency          = NRF_TWI_FREQ_100K,
-       .interrupt_priority = APP_IRQ_PRIORITY_MID,
-       .clear_bus_init     = false
-    };
-
-    err_code = nrf_drv_twi_init(&m_twi, &twi_config, twi_handler, NULL);
-    APP_ERROR_CHECK(err_code);
-
-    nrf_drv_twi_enable(&m_twi);
-}
 
 
 
@@ -619,30 +949,37 @@ int main(void)
 {
     ret_code_t err_code;
 
-/**
-*   variable for TWI_scanner
-*/
-    uint8_t addr;
-    uint8_t sample_data;
-    bool detected_device = false;
-    m_xfer_done = false;
-    
+    //TODO: Delete these
+    /**
+    *   variable for TWI_scanner
+    */
+    // uint8_t addr;
+    // uint8_t sample_data;
+    // bool detected_device = false;
+
+
+    // Initialize lfclk
+    // lfclk_config();
     // Initialize hardware interfaces
     timers_init();
 
     leds_init();
 
     // Initialize pressure sensor
-    hx710_init((hx710_t*)&hx710_1);
-    
-    // Initialize logger unit
-    err_code = NRF_LOG_INIT(NULL);
-    APP_ERROR_CHECK(err_code);
+    hx710_init(&hx710_1);
 
+    // Initialize logger unit
+    err_code = NRF_LOG_INIT(getTicks32);
+    APP_ERROR_CHECK(err_code);
+    
     buttons_init();
 
+    NRF_LOG_DEBUG("Init UART\r\n");
+    uart_init();
+
+    //TODO: delete this
     //initialise TWI interface    
-    twi_init();
+    // twi_init();
 
     ble_stack_init();
     gap_params_init();
@@ -651,79 +988,146 @@ int main(void)
     conn_params_init();
 
     // Init serial device
-    NRF_LOG_DEBUG("Init UART\r\n");
-    const app_uart_comm_params_t comm_params =
-      {
-          USART0_RX_PIN_NUMBER,
-          USART0_TX_PIN_NUMBER,
-          USART0_RTS_PIN_NUMBER,
-          USART0_CTS_PIN_NUMBER,
-          APP_UART_FLOW_CONTROL_DISABLED,
-          false,
-          UART_BAUDRATE_BAUDRATE_Baud115200
-      };
 
-    APP_UART_FIFO_INIT(&comm_params,
-                         UART_RX_BUF_SIZE,
-                         UART_TX_BUF_SIZE,
-                         uart_error_handle,
-                         APP_IRQ_PRIORITY_HIGH,
-                         err_code);
-
-    APP_ERROR_CHECK(err_code);
 
     NRF_LOG_DEBUG("Toast UART\r\n");
     uint8_t toast[] = "Welcome\r\n";
-    for (int i=0; i<(sizeof(toast)/sizeof(uint8_t)); i++){
+    for (int i = 0; i < (sizeof(toast) / sizeof(uint8_t)); i++) {
         while (app_uart_put(toast[i]) != NRF_SUCCESS);
     }
-    
-    while (true) {
-        unsigned long reading = hx710_read((hx710_t*)&hx710_1);
-        char out_str[24];
-        sprintf(out_str, "%lu\r\n", reading);
-        for (int i=0; i<(strlen(out_str)); i++){
-            while (app_uart_put(out_str[i]) != NRF_SUCCESS);
-        }
-    }
-
-    //execute TWI scanner
-    NRF_LOG_INFO("TWI scanner activated\r\n");
-    for (addr = 1; addr <= TWI_ADDRESSES; addr++)
-    {
-        m_xfer_done = false;
-        err_code = nrf_drv_twi_rx(&m_twi, addr, &sample_data, sizeof(sample_data));
-        APP_ERROR_CHECK(err_code);
-
-        while (!m_xfer_done) {}
-        if (!m_xfer_result) {
-            NRF_LOG_INFO("TWI device detected at address 0x%x.\r\n", addr);
-            detected_device = true;
-        }
-        nrf_delay_ms(50);
-    }
-
-    if(!detected_device){
-        NRF_LOG_INFO("NODEV!\r\n");
-    }
-
-    NRF_LOG_INFO("SSD1306 test started!\r\n");
-    ssd1306_Init();
-    NRF_LOG_INFO("SSD1306 test finished!\r\n");
 
 
-    // Start Blinky execution.
+
+    // //execute TWI scanner
+    // NRF_LOG_INFO("TWI scanner activated\r\n");
+    // for (addr = 1; addr <= TWI_ADDRESSES; addr++)
+    // {
+    //     m_xfer_done = false;
+    //     err_code = nrf_drv_twi_rx(&m_twi, addr, &sample_data, sizeof(sample_data));
+    //     APP_ERROR_CHECK(err_code);
+
+    //     while (!m_xfer_done) {}
+    //     if (!m_xfer_result) {
+    //         NRF_LOG_INFO("TWI device detected at address 0x%x.\r\n", addr);
+    //         detected_device = true;
+    //     }
+    //     nrf_delay_ms(50);
+    // }
+
+    // if(!detected_device){
+    //     NRF_LOG_INFO("NODEV!\r\n");
+    // }
+
+    // NRF_LOG_INFO("SSD1306 test started!\r\n");
+    // ssd1306_Init();
+    // NRF_LOG_INFO("SSD1306 test finished!\r\n");
+
+
+    // Start Curb Strike Service execution.
     NRF_LOG_INFO("Blinky Start!\r\n");
-    advertising_start();
+    err_code = ble_advertising_start(BLE_ADV_MODE_FAST);
+    APP_ERROR_CHECK(err_code);
+
+    err_code = app_timer_start(sensor_init_timer, SENSOR_INIT_TIMER_DELAY, NULL);
+    APP_ERROR_CHECK(err_code);
+    is_init = 1;                                                                    /* Set the sensor init on */
+    
 
     // Enter main loop.
     for (;;)
     {   
-        
-        if (NRF_LOG_PROCESS() == false)
-        {
-            power_manage();
+        unsigned long avg, timestamp, time_ms;
+        long reading, grad_new, delta_p;
+
+        timestamp = getTicks32();
+        reading = hx710_read(&hx710_1);
+        // NRF_LOG_DEBUG("hx710 reading: %d\r\n", reading);
+        if (reading >= 0){
+            moving_avg_push(&avg_arr_1, reading);
+            avg = moving_avg_calc(&avg_arr_1);
+            time_ms = ((long)timestamp - (long)(&sensor_1)->last_read_timestamp) * 1000 / TIMER_TICKS_PER_SECOND;
+            delta_p = ((long)avg - (long)(&sensor_1)->prev_avg);
+            grad_new = delta_p / (long)time_ms;
+            
+            (&sensor_1)->prev_avg = avg;
+            (&sensor_1)->last_read_timestamp = timestamp;
+
+            if (is_init) {
+                NRF_LOG_DEBUG("sensor init\r\n");
+                continue;
+            }
+            
+            if (grad_new >= GRAD){
+                NRF_LOG_INFO("   strike time: %d, reading: %d, avg: %d, delta_p: %d, grad: %d, time_ms: %d\r\n", timestamp, reading, avg, delta_p, grad_new, time_ms);
+                // NRF_LOG_DEBUG("strike\r\n");
+                
+                
+
+                if ((&sensor_1)->strike != 1){
+                    // NRF_LOG_DEBUG("   strike time: %d, reading: %d, delta_p: %d, grad: %d, time_ms: %d\r\n", timestamp, reading, delta_p, grad_new, time_ms);
+                    /* Turn on the led */
+                    bsp_board_led_on(STRIKE_LED_PIN);
+                    err_code = app_timer_start(strike_led_timer, STRIKE_LED_TIMER_DELAY, NULL);
+                    APP_ERROR_CHECK(err_code);
+                    err_code = ble_css_on_sensor_change(&m_css, 1);
+                    if (err_code != NRF_SUCCESS &&
+                        err_code != BLE_ERROR_INVALID_CONN_HANDLE &&
+                        err_code != NRF_ERROR_INVALID_STATE)
+                    {
+                        APP_ERROR_CHECK(err_code);
+                    }
+                    (&sensor_1)->strike = 1;
+                }
+            } else {
+                NRF_LOG_INFO("NO strike time: %d, reading: %d, avg: %d, delta_p: %d, grad: %d, time_ms: %d\r\n", timestamp, reading, avg, delta_p, grad_new, time_ms);
+                if ((&sensor_1)->strike != 0){
+                    // NRF_LOG_DEBUG("NO strike time: %d, reading: %d, delta_p: %d, grad: %d, time_ms: %d\r\n", timestamp, reading, delta_p, grad_new, time_ms);
+                    err_code = ble_css_on_sensor_change(&m_css, 0);
+                    if (err_code != NRF_SUCCESS &&
+                        err_code != BLE_ERROR_INVALID_CONN_HANDLE &&
+                        err_code != NRF_ERROR_INVALID_STATE)
+                    {
+                        APP_ERROR_CHECK(err_code);
+                    }
+                    (&sensor_1)->strike = 0;
+                }
+            }
+            
         }
+        
+
+            
+            // nrf_delay_ms(100);
+            
+        
+        // long reading = hx710_read(&hx710_1);
+        // UNUSED_VARIABLE(reading);
+        // NRF_LOG_DEBUG("hx710 reading: %d\r\n", reading);
+        // If the reading not invalid
+        // if (reading != -1) {
+        //     ble_css_on_sensor_change(&m_css, )
+        // } else {
+
+        // }
+
+        // while (1){
+        //     timestamp_t curr_tmstmp;
+        //     timestampGet(&curr_tmstmp);
+        //     NRF_LOG_DEBUG("timestamp: %d seconds, %d ticks\r\n", (&curr_tmstmp)->seconds, (&curr_tmstmp)->ticks);
+        //     nrf_delay_ms(1000);
+        // }
+        
+
+
+        /**
+         * Process the logs to be printed, and if the logs are not deferred,
+         * wait for an application event to take place.
+         * Not to be used for now
+        */
+        // if (NRF_LOG_PROCESS() == false)
+        // {
+        //     power_manage();
+        // }
     }
 }
 
