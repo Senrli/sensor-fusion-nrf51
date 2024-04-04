@@ -13,7 +13,7 @@
       "request": "launch",
       "type": "cortex-debug",
       "servertype": "jlink",
-      "serverpath": "/Applications/SEGGER/JLink_V758b/JLinkGDBServerCLExe",
+      "serverpath": "/Applications/SEGGER/JLink/JLinkGDBServerCLExe",
       "device": "nrf51",
       "interface": "swd",
       //"ipAddress": "",

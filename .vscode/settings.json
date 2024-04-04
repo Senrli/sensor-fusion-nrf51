@@ -49,13 +49,30 @@
         "ble_conn_params.h": "c",
         "ble_cts_c.h": "c",
         "ble_date_time.h": "c",
-        "ble_gap.h": "c"
+        "ble_gap.h": "c",
+        "ble_css.h": "c",
+        "thread": "c",
+        "nrf_log_ctrl.h": "c",
+        "ble_advdata.h": "c",
+        "ble_dis.h": "c",
+        "ble.h": "c",
+        "string.h": "c",
+        "softdevice_handler.h": "c",
+        "ble_lbs.h": "c",
+        "moving_avg.h": "c"
     },
     "[c]": {
         "editor.defaultFormatter": "ms-vscode.cpptools"
     },
       "C_Cpp.clang_format_style": "GNU",
-      "C_Cpp.clang_format_fallbackStyle": "none"
+    "C_Cpp.clang_format_fallbackStyle": "none",
+    "makefile.launchConfigurations": [
+        {
+            "cwd": "/Users/sen/Projects/capstone-iot/curb-strike/_build",
+            "binaryPath": "/Users/sen/Projects/capstone-iot/curb-strike/_build/nrf51822_xxaa.out",
+            "binaryArgs": []
+        }
+    ]
       //"editor.rulers": [90]
       //"C_Cpp.loggingLevel": "Debug" 
 

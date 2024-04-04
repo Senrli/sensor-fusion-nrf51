@@ -5,6 +5,9 @@
             "includePath": [
                 "${workspaceFolder}",
                 "${workspaceFolder}/include",
+                "${workspaceFolder}/lib/moving_avg",
+                "${workspaceFolder}/lib/timestamp",
+                "${workspaceFolder}/lib/sensor",
 
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/drivers_nrf/comp",
                 "${workspaceFolder}/nrf51-sdk/nRF5_SDK_12.3.0_d7731ad/components/drivers_nrf/twi_master",
@@ -119,8 +122,10 @@
                 "${workspaceFolder}/nrf51-sdk/gcc-arm-none-eabi-10.3-2021.10-mac/arm-none-eabi/include"
             ],
             "defines": [
+                "DEBUG",
                 "BOARD_CURB_SENSOR",
                 "SOFTDEVICE_PRESENT",
+                "NRF_LOG_USES_RTT=1",
                 "NRF51",
                 "S130",
                 "BLE_STACK_SUPPORT_REQD",

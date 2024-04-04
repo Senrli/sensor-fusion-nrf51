@@ -41,10 +41,14 @@ SRC_FILES += \
   $(SDK_ROOT)/components/toolchain/system_nrf51.c \
   $(SDK_ROOT)/components/ble/ble_services/ble_lbs/ble_lbs.c \
   $(SDK_ROOT)/components/softdevice/common/softdevice_handler/softdevice_handler.c \
-  $(SDK_ROOT)/external/ssd1306/ssd1306_tests.c \
-  $(SDK_ROOT)/external/ssd1306/ssd1306_fonts.c \
-  $(SDK_ROOT)/external/ssd1306/ssd1306.c \
   $(SDK_ROOT)/external/hx710_pressure/hx710.c \
+  $(PROJ_DIR)/src/ble_css.c \
+  $(SDK_ROOT)/components/ble/ble_advertising/ble_advertising.c \
+  $(SDK_ROOT)/components/libraries/fstorage/fstorage.c \
+  $(SDK_ROOT)/components/ble/ble_services/ble_dis/ble_dis.c \
+  $(PROJ_DIR)/lib/moving_avg/moving_avg.c \
+  $(PROJ_DIR)/lib/timestamp/timestamp.c \
+  $(PROJ_DIR)/lib/sensor/sensor.c
 
 # Include folders common to all targets
 INC_FOLDERS += \
@@ -152,8 +156,10 @@ INC_FOLDERS += \
   $(SDK_ROOT)/components/softdevice/common/softdevice_handler \
   $(SDK_ROOT)/components/ble/ble_services/ble_hrs \
   $(SDK_ROOT)/components/libraries/log/src \
-  $(SDK_ROOT)/external/ssd1306 \
   $(SDK_ROOT)/external/hx710_pressure \
+  $(PROJ_DIR)/lib/moving_avg \
+  $(PROJ_DIR)/lib/timestamp \
+  $(PROJ_DIR)/lib/sensor
 
 # Libraries common to all targets
 LIB_FILES += \
@@ -161,10 +167,12 @@ LIB_FILES += \
 # C flags common to all targets
 CFLAGS += -DBOARD_CURB_SENSOR
 CFLAGS += -DSOFTDEVICE_PRESENT
+CFLAGS += -DNRF_LOG_USES_RTT=1
+CFLAGS += -DDEBUG
 CFLAGS += -DNRF51
 CFLAGS += -DS130
 CFLAGS += -DBLE_STACK_SUPPORT_REQD
-CFLAGS += -DSWI_DISABLE0
+# CFLAGS += -DSWI_DISABLE0
 CFLAGS += -DNRF51822
 CFLAGS += -DNRF_SD_BLE_API_VERSION=2
 CFLAGS += -mcpu=cortex-m0
@@ -182,10 +190,12 @@ CXXFLAGS += \
 ASMFLAGS += -x assembler-with-cpp
 ASMFLAGS += -DBOARD_BLE400
 ASMFLAGS += -DSOFTDEVICE_PRESENT
+ASMFLAGS += -DNRF_LOG_USES_RTT=1
+ASMFLAGS += -DDEBUG
 ASMFLAGS += -DNRF51
 ASMFLAGS += -DS130
 ASMFLAGS += -DBLE_STACK_SUPPORT_REQD
-ASMFLAGS += -DSWI_DISABLE0
+# ASMFLAGS += -DSWI_DISABLE0
 ASMFLAGS += -DNRF51822
 ASMFLAGS += -DNRF_SD_BLE_API_VERSION=2
 
@@ -198,7 +208,7 @@ LDFLAGS += -Wl,--gc-sections
 LDFLAGS += --specs=nano.specs -lc -lnosys
 
 
-.PHONY: $(TARGETS) default all clean help flash flash_softdevice
+.PHONY: $(TARGETS) default all clean help flash flash_softdevice erase flash_all
 
 # Default target - first one defined
 default: nrf51822_xxaa
@@ -220,13 +230,13 @@ build: $(OUTPUT_DIRECTORY)/nrf51822_xxaa.hex
 # Flash the program
 flash: $(OUTPUT_DIRECTORY)/nrf51822_xxaa.hex
 	@echo Flashing: $<
-	nrfjprog --program $< -f nrf51 --sectorerase
+	nrfjprog --program $< --verify -f nrf51 --sectorerase
 	nrfjprog --reset -f nrf51
 
 # Flash softdevice
 flash_softdevice:
 	@echo Flashing: s130_nrf51_2.0.1_softdevice.hex
-	nrfjprog --program $(SDK_ROOT)/components/softdevice/s130/hex/s130_nrf51_2.0.1_softdevice.hex -f nrf51 --sectorerase 
+	nrfjprog --program $(SDK_ROOT)/components/softdevice/s130/hex/s130_nrf51_2.0.1_softdevice.hex --verify -f nrf51 --sectorerase 
 	nrfjprog --reset -f nrf51
 
 erase:
@@ -234,3 +244,5 @@ erase:
 
 reset:
 	nrfjprog --reset -f nrf51
+
+flash_all: erase flash_softdevice flash
