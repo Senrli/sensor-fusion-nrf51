@@ -15,9 +15,17 @@ The curb strike sensor is based on nRF51822 BLE MCU, enabling connection to BLE 
 ## What is working
 * Serial write
 * HX710B pressure sensor
+* More accurate system timer that is able to keep track of duration in ms
+* Running average function for smoothing out sensor data
+* Curb Strike Service publishing curb strike event
 
 ## What is not fully functional
-* I2C read and write to SSD1306 display
+* (Removed as not used)I2C read and write to SSD1306 display
 
 ## What does not work yet
-* BLE message sending
+* Current Time Service Client to sync system timestamp
+
+## Services enabled for the curb strike comm modules
+* Device Information Service
+* Curb Strike Service
+* (To be implemented) Current Time Service Client
