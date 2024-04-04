@@ -73,8 +73,7 @@
 extern "C" {
 #endif
 
-#define CSS_UUID_BASE        { 0xF5, 0xF6, 0xB4, 0x04, 0x36, 0x94, 0x9B, 0xA9,\
-                               0x3F, 0x45, 0x3B, 0x1E, 0x00, 0x00, 0xAD, 0x59 }
+#define CSS_UUID_BASE        {{ 0xF5, 0xF6, 0xB4, 0x04, 0x36, 0x94, 0x9B, 0xA9, 0x3F, 0x45, 0x3B, 0x1E, 0x00, 0x00, 0xAD, 0x59 }}
 
 #define CSS_UUID_SERVICE                    0x0001
 #define CSS_UUID_SENSOR_ID                  0x0002
@@ -91,6 +90,9 @@ extern "C" {
     typedef struct
     {
         ble_css_sensor_last_strike_write_handler_t sensor_last_strike_write_handler; /**< Event handler to be called when the LED Characteristic is written. */
+        char * sensor_id;
+        uint8_t sensor_id_len;
+        uint8_t * sensor_reading_ptr;
     } ble_css_init_t;
 
     /**@brief LED Button Service structure. This structure contains various status information for the service. */
@@ -134,6 +136,14 @@ extern "C" {
      */
     uint32_t ble_css_on_sensor_change(ble_css_t* p_css, uint8_t sensor_state);
 
+    /**@brief Function for sending a button state notification.
+     *
+     * @param[in] p_lbs      LED Button Service structure.
+     * @param[in] button_state  New button state.
+     *
+     * @retval NRF_SUCCESS If the notification was sent successfully. Otherwise, an error code is returned.
+     */
+    uint32_t ble_css_on_last_strike_time_change(ble_css_t* p_css, uint8_t sensor_state);
 
 #ifdef __cplusplus
 }
