@@ -359,7 +359,7 @@ uint32_t ble_css_on_sensor_change(ble_css_t* p_css, uint8_t sensor_state)
         return err_code;
     }
 
-    if (sensor_state) {
+    if (sensor_state && (p_css->conn_handle != BLE_CONN_HANDLE_INVALID)) {
         ble_gatts_hvx_params_t params;
         uint16_t len = sizeof(sensor_state);
 
@@ -372,7 +372,6 @@ uint32_t ble_css_on_sensor_change(ble_css_t* p_css, uint8_t sensor_state)
         err_code = sd_ble_gatts_hvx(p_css->conn_handle, &params);
     } 
     return err_code;
-    
 }
 
 uint32_t ble_css_on_last_strike_time_change(ble_css_t* p_css, uint8_t timestamp)

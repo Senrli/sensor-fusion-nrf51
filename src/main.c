@@ -61,6 +61,10 @@
 #include "bsp.h"
 #include "ble_gap.h"
 
+/* GPIO task events */
+#include "nrf_drv_gpiote.h"
+
+/* Logging commands */
 #define NRF_LOG_MODULE_NAME "MAIN"
 #define NRF_LOG_DEBUG_COLOR 6
 #define NRF_LOG_INFO_COLOR 6
@@ -76,6 +80,7 @@
 
 /* For UART Imports */
 #include "app_uart.h"
+
 
 /*  HX710 driver */
 #include "hx710.h"
@@ -138,15 +143,16 @@
 #define NEXT_CONN_PARAMS_UPDATE_DELAY   APP_TIMER_TICKS(5000, APP_TIMER_PRESCALER)  /**< Time between each call to sd_ble_gap_conn_param_update after the first call (5 seconds). */
 #define MAX_CONN_PARAMS_UPDATE_COUNT    3                                           /**< Number of attempts before giving up the connection parameter negotiation. */
 
-#define APP_GPIOTE_MAX_USERS            1                                           /**< Maximum number of users of the GPIOTE handler. */
+#define APP_GPIOTE_MAX_USERS            2                                           /**< Maximum number of users of the GPIOTE handler. */
 #define BUTTON_DETECTION_DELAY          APP_TIMER_TICKS(50, APP_TIMER_PRESCALER)    /**< Delay from a GPIOTE event until a button is reported as pushed (in number of timer ticks). */
 
 #define DEAD_BEEF                       0xDEADBEEF                                  /**< Value used as error code on stack dump, can be used to identify stack location on stack unwind. */
 
-#define SYS_TIMER_DELAY             APP_TIMER_TICKS(10000, APP_TIMER_PRESCALER)  /**< Delay after connection until security request is sent, if necessary (ticks). */
+#define SYS_TIMER_DELAY             APP_TIMER_TICKS(100000, APP_TIMER_PRESCALER)  /**< Delay after connection until security request is sent, if necessary (ticks). */
 #define POWER_LED_TIMER_DELAY       APP_TIMER_TICKS(500, APP_TIMER_PRESCALER) 
-#define STRIKE_LED_TIMER_DELAY      APP_TIMER_TICKS(2000, APP_TIMER_PRESCALER) 
+#define STRIKE_LED_TIMER_DELAY      APP_TIMER_TICKS(1000, APP_TIMER_PRESCALER) 
 #define SENSOR_INIT_TIMER_DELAY     APP_TIMER_TICKS(5000, APP_TIMER_PRESCALER) 
+
 
 APP_TIMER_DEF(sys_timer);                                                       /* Global log timer instance */
 APP_TIMER_DEF(power_led_timer);                                                 /* power led timer */
@@ -206,18 +212,13 @@ const hx710_t *sensor_pointers[SENSOR_COUNT] = {
 #endif
 };
 
-
-/* Definitions for curb strike detection logic */
-#define GRAD 400          /* Set gradient for the triggering */
-
-
   /* HX710 sensor 1*/
-static hx710_t hx710_1 = { HX710_1_CLK, HX710_1_DAT };
+static hx710_t hx710_1 = { HX710_1_CLK, HX710_1_DAT};
 
 static moving_avg_t avg_arr_1;                             /* Initialisation of the moving average obj for curb strike */
 
 /* Sensor 1 Struct */
-static sensor_t sensor_1 = {&hx710_1, "sensor1", &avg_arr_1, 0, 0, 0};
+static sensor_t sensor_1 = {&hx710_1, "sensor1", &avg_arr_1, 0, 0, 0, 0, 0};
 
 static volatile int is_init = 0; /* Flag to signify the initialization phase for sensors, no reading shall be registered as strike*/
 
@@ -243,17 +244,6 @@ void uart_event_handle(app_uart_evt_t * p_event)
             index++;
 
             UNUSED_VARIABLE(err_code);
-
-            // if ((data_array[index - 1] == '\n') || (index >= (MAX_TEST_DATA_BYTES)))
-            // {
-            //     err_code = ble_nus_string_send(&m_nus, data_array, index);
-            //     if (err_code != NRF_ERROR_INVALID_STATE)
-            //     {
-            //         APP_ERROR_CHECK(err_code);
-            //     }
-
-            //     index = 0;
-            // }
             break;
 
         case APP_UART_COMMUNICATION_ERROR:
@@ -371,24 +361,6 @@ static void sensor_init_timer_timeout_handler(void * p_context)
 }
 
 
-// TODO: remove this comment block after testing finish
-// /**@brief Function for putting the chip into sleep mode.
-//  *
-//  * @note This function will not return.
-//  */
-// static void sleep_mode_enter(void)
-// {
-//     uint32_t err_code = bsp_indication_set(BSP_INDICATE_IDLE);
-//     APP_ERROR_CHECK(err_code);
-
-//     // Prepare wakeup buttons.
-//     err_code = bsp_btn_ble_sleep_mode_prepare();
-//     APP_ERROR_CHECK(err_code);
-
-//     // Go to system-off mode (this function will not return; wakeup will cause a reset).
-//     err_code = sd_power_system_off();
-//     APP_ERROR_CHECK(err_code);
-// }
 
 /**@brief Function for handling advertising events.
  *
@@ -429,15 +401,91 @@ static void leds_init(void)
     APP_ERROR_CHECK(err_code);
 }
 
-// /** @brief Function starting the internal LFCLK XTAL oscillator.
-//  */
-// static void lfclk_config(void)
-// {
-//     ret_code_t err_code = nrf_drv_clock_init();
-//     APP_ERROR_CHECK(err_code);
+/**@brief Function for the DAT pin low handler.
+ *
+ * @details called when the data pin is low
+ */
+void in_pin_handler(nrf_drv_gpiote_pin_t pin, nrf_gpiote_polarity_t action)
+{   
+    uint8_t err_code; 
+    nrf_drv_gpiote_in_event_disable(HX710_1_DAT);
+    
 
-//     nrf_drv_clock_lfclk_request(NULL);
-// }
+    unsigned long avg, timestamp, time_ms;
+    long reading, grad_new, delta_p;
+
+    timestamp = getTicks32();
+    reading = hx710_read(&hx710_1);
+    if (reading >= 0){
+        moving_avg_push(&avg_arr_1, reading);
+        avg = moving_avg_calc(&avg_arr_1);
+        time_ms = ((long)timestamp - (long)(&sensor_1)->last_read_timestamp) * 1000 / TIMER_TICKS_PER_SECOND;
+        delta_p = ((long)avg - (long)(&sensor_1)->prev_avg);
+        grad_new = delta_p / (long)time_ms;
+        
+        (&sensor_1)->prev_avg = avg;
+        (&sensor_1)->last_read_timestamp = timestamp;
+
+
+        if (is_init) {
+            NRF_LOG_DEBUG("sensor init\r\n");
+            nrf_drv_gpiote_in_event_enable(HX710_1_DAT, true);
+            return;
+        }
+
+        if((grad_new >= GRAD && (&sensor_1)->new_latent_state) || (grad_new < GRAD && !(&sensor_1)->new_latent_state)) {
+            if ((&sensor_1)->latent_state_cnt < TRIGGER_SAMPLES) {
+                (&sensor_1)->latent_state_cnt++;
+            }
+            
+            if ((&sensor_1)->latent_state_cnt == TRIGGER_SAMPLES) {
+                if ((&sensor_1)->strike != (&sensor_1)->new_latent_state){                    
+                    if((&sensor_1)->new_latent_state) {
+                        NRF_LOG_INFO("STRIKE - time: %d, reading: %d, avg: %d, delta_p: %d, grad: %d\r\n", timestamp, reading, avg, delta_p, grad_new);
+                        bsp_board_led_on(STRIKE_LED_PIN);
+                        err_code = app_timer_start(strike_led_timer, STRIKE_LED_TIMER_DELAY, NULL);
+                        APP_ERROR_CHECK(err_code);
+                    }
+                    
+                    err_code = ble_css_on_sensor_change(&m_css, (&sensor_1)->new_latent_state);
+                    if (err_code != NRF_SUCCESS &&
+                        err_code != BLE_ERROR_INVALID_CONN_HANDLE &&
+                        err_code != NRF_ERROR_INVALID_STATE)
+                    {
+                        APP_ERROR_CHECK(err_code);
+                    }
+                    (&sensor_1)->strike = (&sensor_1)->new_latent_state;
+                }
+            }
+        } else {
+            (&sensor_1)->new_latent_state = grad_new >= GRAD;
+            (&sensor_1)->latent_state_cnt = 1;
+        }
+    }
+
+    nrf_drv_gpiote_in_event_enable(HX710_1_DAT, true);
+
+}
+
+/**@brief Function for the GPIO initialization.
+ *
+ * @details Initializes GPIO used by the application.
+ */
+static void gpio_init(void)
+{
+    uint32_t err_code;
+
+    err_code = nrf_drv_gpiote_init();
+    APP_ERROR_CHECK(err_code);
+
+    nrf_drv_gpiote_in_config_t in_config = GPIOTE_CONFIG_IN_SENSE_HITOLO(false);
+    in_config.pull = NRF_GPIO_PIN_NOPULL;
+
+    err_code = nrf_drv_gpiote_in_init(HX710_1_DAT, &in_config, in_pin_handler);
+    APP_ERROR_CHECK(err_code);
+
+}
+
 
 
 /**@brief Function for the Timer initialization.
@@ -690,27 +738,6 @@ static void conn_params_init(void)
 }
 
 
-// /**@brief Function for starting advertising.
-//  */
-// static void advertising_start(void)
-// {
-//     uint32_t             err_code;
-//     ble_gap_adv_params_t adv_params;
-
-//     // Start advertising
-//     memset(&adv_params, 0, sizeof(adv_params));
-
-//     adv_params.type        = BLE_GAP_ADV_TYPE_ADV_IND;
-//     adv_params.p_peer_addr = NULL;
-//     adv_params.fp          = BLE_GAP_ADV_FP_ANY;
-//     adv_params.interval    = APP_ADV_INTERVAL;
-//     adv_params.timeout     = APP_ADV_TIMEOUT_IN_SECONDS;
-
-//     err_code = sd_ble_gap_adv_start(&adv_params);
-//     APP_ERROR_CHECK(err_code);
-//     bsp_board_led_on(ADVERTISING_LED_PIN);
-// }
-
 
 /**@brief Function for handling the Application's BLE stack events.
  *
@@ -884,6 +911,7 @@ static void ble_stack_init(void)
  */
 static void button_event_handler(uint8_t pin_no, uint8_t button_action)
 {   
+     NRF_LOG_INFO("Button.\r\n");
     // TODO: uncomment this after implemented
     // uint32_t err_code;
 
@@ -929,14 +957,14 @@ static void buttons_init(void)
 }
 
 
-// /**@brief Function for the Power Manager.
-//  */
-// static void power_manage(void)
-// {
-//     uint32_t err_code = sd_app_evt_wait();
+/**@brief Function for the Power Manager.
+ */
+static void power_manage(void)
+{
+    uint32_t err_code = sd_app_evt_wait();
 
-//     APP_ERROR_CHECK(err_code);
-// }
+    APP_ERROR_CHECK(err_code);
+}
 
 
 
@@ -949,37 +977,26 @@ int main(void)
 {
     ret_code_t err_code;
 
-    //TODO: Delete these
-    /**
-    *   variable for TWI_scanner
-    */
-    // uint8_t addr;
-    // uint8_t sample_data;
-    // bool detected_device = false;
 
-
-    // Initialize lfclk
-    // lfclk_config();
     // Initialize hardware interfaces
     timers_init();
 
+    // Initialize logger unit
+    err_code = NRF_LOG_INIT(getTicks32);
+    APP_ERROR_CHECK(err_code);
+
+    gpio_init();
     leds_init();
 
     // Initialize pressure sensor
     hx710_init(&hx710_1);
 
-    // Initialize logger unit
-    err_code = NRF_LOG_INIT(getTicks32);
-    APP_ERROR_CHECK(err_code);
-    
+
     buttons_init();
 
     NRF_LOG_DEBUG("Init UART\r\n");
     uart_init();
 
-    //TODO: delete this
-    //initialise TWI interface    
-    // twi_init();
 
     ble_stack_init();
     gap_params_init();
@@ -989,39 +1006,11 @@ int main(void)
 
     // Init serial device
 
-
     NRF_LOG_DEBUG("Toast UART\r\n");
-    uint8_t toast[] = "Welcome\r\n";
-    for (int i = 0; i < (sizeof(toast) / sizeof(uint8_t)); i++) {
-        while (app_uart_put(toast[i]) != NRF_SUCCESS);
-    }
-
-
-
-    // //execute TWI scanner
-    // NRF_LOG_INFO("TWI scanner activated\r\n");
-    // for (addr = 1; addr <= TWI_ADDRESSES; addr++)
-    // {
-    //     m_xfer_done = false;
-    //     err_code = nrf_drv_twi_rx(&m_twi, addr, &sample_data, sizeof(sample_data));
-    //     APP_ERROR_CHECK(err_code);
-
-    //     while (!m_xfer_done) {}
-    //     if (!m_xfer_result) {
-    //         NRF_LOG_INFO("TWI device detected at address 0x%x.\r\n", addr);
-    //         detected_device = true;
-    //     }
-    //     nrf_delay_ms(50);
+    // uint8_t toast[] = "Welcome\r\n";
+    // for (int i = 0; i < (sizeof(toast) / sizeof(uint8_t)); i++) {
+    //     while (app_uart_put(toast[i]) != NRF_SUCCESS);
     // }
-
-    // if(!detected_device){
-    //     NRF_LOG_INFO("NODEV!\r\n");
-    // }
-
-    // NRF_LOG_INFO("SSD1306 test started!\r\n");
-    // ssd1306_Init();
-    // NRF_LOG_INFO("SSD1306 test finished!\r\n");
-
 
     // Start Curb Strike Service execution.
     NRF_LOG_INFO("Blinky Start!\r\n");
@@ -1032,102 +1021,21 @@ int main(void)
     APP_ERROR_CHECK(err_code);
     is_init = 1;                                                                    /* Set the sensor init on */
     
+    /* Enable HX710 data interrupt */
+    nrf_drv_gpiote_in_event_enable(HX710_1_DAT, true);
 
     // Enter main loop.
     for (;;)
     {   
-        unsigned long avg, timestamp, time_ms;
-        long reading, grad_new, delta_p;
-
-        timestamp = getTicks32();
-        reading = hx710_read(&hx710_1);
-        // NRF_LOG_DEBUG("hx710 reading: %d\r\n", reading);
-        if (reading >= 0){
-            moving_avg_push(&avg_arr_1, reading);
-            avg = moving_avg_calc(&avg_arr_1);
-            time_ms = ((long)timestamp - (long)(&sensor_1)->last_read_timestamp) * 1000 / TIMER_TICKS_PER_SECOND;
-            delta_p = ((long)avg - (long)(&sensor_1)->prev_avg);
-            grad_new = delta_p / (long)time_ms;
-            
-            (&sensor_1)->prev_avg = avg;
-            (&sensor_1)->last_read_timestamp = timestamp;
-
-            if (is_init) {
-                NRF_LOG_DEBUG("sensor init\r\n");
-                continue;
-            }
-            
-            if (grad_new >= GRAD){
-                NRF_LOG_INFO("   strike time: %d, reading: %d, avg: %d, delta_p: %d, grad: %d, time_ms: %d\r\n", timestamp, reading, avg, delta_p, grad_new, time_ms);
-                // NRF_LOG_DEBUG("strike\r\n");
-                
-                
-
-                if ((&sensor_1)->strike != 1){
-                    // NRF_LOG_DEBUG("   strike time: %d, reading: %d, delta_p: %d, grad: %d, time_ms: %d\r\n", timestamp, reading, delta_p, grad_new, time_ms);
-                    /* Turn on the led */
-                    bsp_board_led_on(STRIKE_LED_PIN);
-                    err_code = app_timer_start(strike_led_timer, STRIKE_LED_TIMER_DELAY, NULL);
-                    APP_ERROR_CHECK(err_code);
-                    err_code = ble_css_on_sensor_change(&m_css, 1);
-                    if (err_code != NRF_SUCCESS &&
-                        err_code != BLE_ERROR_INVALID_CONN_HANDLE &&
-                        err_code != NRF_ERROR_INVALID_STATE)
-                    {
-                        APP_ERROR_CHECK(err_code);
-                    }
-                    (&sensor_1)->strike = 1;
-                }
-            } else {
-                NRF_LOG_INFO("NO strike time: %d, reading: %d, avg: %d, delta_p: %d, grad: %d, time_ms: %d\r\n", timestamp, reading, avg, delta_p, grad_new, time_ms);
-                if ((&sensor_1)->strike != 0){
-                    // NRF_LOG_DEBUG("NO strike time: %d, reading: %d, delta_p: %d, grad: %d, time_ms: %d\r\n", timestamp, reading, delta_p, grad_new, time_ms);
-                    err_code = ble_css_on_sensor_change(&m_css, 0);
-                    if (err_code != NRF_SUCCESS &&
-                        err_code != BLE_ERROR_INVALID_CONN_HANDLE &&
-                        err_code != NRF_ERROR_INVALID_STATE)
-                    {
-                        APP_ERROR_CHECK(err_code);
-                    }
-                    (&sensor_1)->strike = 0;
-                }
-            }
-            
-        }
-        
-
-            
-            // nrf_delay_ms(100);
-            
-        
-        // long reading = hx710_read(&hx710_1);
-        // UNUSED_VARIABLE(reading);
-        // NRF_LOG_DEBUG("hx710 reading: %d\r\n", reading);
-        // If the reading not invalid
-        // if (reading != -1) {
-        //     ble_css_on_sensor_change(&m_css, )
-        // } else {
-
-        // }
-
-        // while (1){
-        //     timestamp_t curr_tmstmp;
-        //     timestampGet(&curr_tmstmp);
-        //     NRF_LOG_DEBUG("timestamp: %d seconds, %d ticks\r\n", (&curr_tmstmp)->seconds, (&curr_tmstmp)->ticks);
-        //     nrf_delay_ms(1000);
-        // }
-        
-
-
         /**
          * Process the logs to be printed, and if the logs are not deferred,
          * wait for an application event to take place.
          * Not to be used for now
         */
-        // if (NRF_LOG_PROCESS() == false)
-        // {
-        //     power_manage();
-        // }
+        if (NRF_LOG_PROCESS() == false)
+        {
+            power_manage();
+        }
     }
 }
 
