@@ -157,6 +157,7 @@ INC_FOLDERS += \
   $(SDK_ROOT)/components/ble/ble_services/ble_hrs \
   $(SDK_ROOT)/components/libraries/log/src \
   $(SDK_ROOT)/external/hx710_pressure \
+  $(SDK_ROOT)/external/ssd1306 \
   $(PROJ_DIR)/lib/moving_avg \
   $(PROJ_DIR)/lib/timestamp \
   $(PROJ_DIR)/lib/sensor
