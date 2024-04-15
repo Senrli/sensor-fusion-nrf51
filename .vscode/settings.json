@@ -59,7 +59,11 @@
         "string.h": "c",
         "softdevice_handler.h": "c",
         "ble_lbs.h": "c",
-        "moving_avg.h": "c"
+        "moving_avg.h": "c",
+        "nrf_drv_gpiote.h": "c",
+        "app_twi.h": "c",
+        "arduino_primo.h": "c",
+        "curb_sensor.h": "c"
     },
     "[c]": {
         "editor.defaultFormatter": "ms-vscode.cpptools"
