@@ -81,6 +81,9 @@
 /* For UART Imports */
 #include "app_uart.h"
 
+/* For SSD1306 */
+#include "app_twi.h"
+#include "ssd1306.h"
 
 /*  HX710 driver */
 #include "hx710.h"
@@ -169,58 +172,67 @@ static ble_uuid_t                       m_adv_uuids[] = {{CSS_UUID_SERVICE, BLE_
 #define UART_TX_BUF_SIZE 256                         /**< UART TX buffer size. */
 #define UART_RX_BUF_SIZE 256                         /**< UART RX buffer size. */
 
-/* Enable each sensor module as a set */
-#define SENSOR_1_EN         1
-#define SENSOR_2_EN         1
-#define SENSOR_3_EN         1
-#define SENSOR_GROUP_ELEM   2
-#define SENSOR_COUNT ((SENSOR_1_EN > 0) + (SENSOR_2_EN > 0) + (SENSOR_3_EN > 0)) * SENSOR_GROUP_ELEM
+// /* Enable each sensor module as a set */
+// #define SENSOR_1_EN         1
+// #define SENSOR_2_EN         1
+// #define SENSOR_3_EN         1
+// #define SENSOR_GROUP_ELEM   2
+// #define SENSOR_COUNT ((SENSOR_1_EN > 0) + (SENSOR_2_EN > 0) + (SENSOR_3_EN > 0)) * SENSOR_GROUP_ELEM
 
 
 
-#if SENSOR_1_EN > 0
-/* Sensor struct for the hx710 sensor set 1 */
-static hx710_t hx710_1_1;
-static hx710_t hx710_1_2;
-#endif
+// #if SENSOR_1_EN > 0
+// /* Sensor struct for the hx710 sensor set 1 */
+// static hx710_t hx710_1_1;
+// static hx710_t hx710_1_2;
+// #endif
 
-#if SENSOR_2_EN > 0
-/* Sensor struct for the hx710 sensor set 2 */
-static hx710_t hx710_2_1;
-static hx710_t hx710_2_2;
-#endif
+// #if SENSOR_2_EN > 0
+// /* Sensor struct for the hx710 sensor set 2 */
+// static hx710_t hx710_2_1;
+// static hx710_t hx710_2_2;
+// #endif
 
-#if SENSOR_3_EN > 0
-/* Sensor struct for the hx710 sensor set 3 */
-static hx710_t hx710_3_1;
-static hx710_t hx710_3_2;
-#endif
+// #if SENSOR_3_EN > 0
+// /* Sensor struct for the hx710 sensor set 3 */
+// static hx710_t hx710_3_1;
+// static hx710_t hx710_3_2;
+// #endif
 
-/* Array of pointers to hx710_t structs */
-const hx710_t *sensor_pointers[SENSOR_COUNT] = {
-#if SENSOR_1_EN > 0
-    &hx710_1_1,
-    &hx710_1_2,
-#endif
-#if SENSOR_2_EN > 0
-    &hx710_2_1,
-    &hx710_2_2,
-#endif
-#if SENSOR_3_EN > 0
-    &hx710_3_1,
-    &hx710_3_2,
-#endif
-};
+// /* Array of pointers to hx710_t structs */
+// const hx710_t *sensor_pointers[SENSOR_COUNT] = {
+// #if SENSOR_1_EN > 0
+//     &hx710_1_1,
+//     &hx710_1_2,
+// #endif
+// #if SENSOR_2_EN > 0
+//     &hx710_2_1,
+//     &hx710_2_2,
+// #endif
+// #if SENSOR_3_EN > 0
+//     &hx710_3_1,
+//     &hx710_3_2,
+// #endif
+// };
 
-  /* HX710 sensor 1*/
-static hx710_t hx710_1 = { HX710_1_CLK, HX710_1_DAT};
+static volatile int is_init = 0; /* Flag to signify the initialization phase for sensors, no reading shall be registered as strike*/
+
+ 
+static hx710_t hx710_1 = { HX710_1_CLK, HX710_1_DAT};        /* HX710 sensor 1*/
 
 static moving_avg_t avg_arr_1;                             /* Initialisation of the moving average obj for curb strike */
 
-/* Sensor 1 Struct */
-static sensor_t sensor_1 = {&hx710_1, "sensor1", &avg_arr_1, 0, 0, 0, 0, 0};
+static sensor_t sensor_1 = {&hx710_1, "sensor1", &avg_arr_1, 0, 0, 0, 0, 0};  /* Sensor 1 Struct */
 
-static volatile int is_init = 0; /* Flag to signify the initialization phase for sensors, no reading shall be registered as strike*/
+static volatile int new_val_1 = 0; /* Flag to show the new value is available for sensor 1 */
+
+static hx710_t hx710_2 = { HX710_2_CLK, HX710_2_DAT};        /* HX710 sensor 1*/
+
+static moving_avg_t avg_arr_2;                             /* Initialisation of the moving average obj for curb strike */
+
+static sensor_t sensor_2 = {&hx710_2, "sensor2", &avg_arr_2, 0, 0, 0, 0, 0};  /* Sensor 1 Struct */
+
+static volatile int new_val_2 = 0; /* Flag to show the new value is available for sensor 1 */
 
 /**@brief   Function for handling app_uart events.
  *
@@ -296,8 +308,6 @@ void app_error_fault_handler(uint32_t id, uint32_t pc, uint32_t info)
     NRF_LOG_ERROR("Fault %x at %x, %x \r\n", id, pc, info);
     NRF_LOG_FLUSH();
     bsp_board_leds_on();
-    // TODO: Change this
-    // while (1);
 }
 
 /**@brief Function for handling the main timer time-out.
@@ -360,6 +370,39 @@ static void sensor_init_timer_timeout_handler(void * p_context)
     is_init = 0;
 }
 
+// TODO: uncomment this if needed to use i2c devices
+// /**
+//  * @brief TWI events handler.
+//  */
+// void twi_handler(nrf_drv_twi_evt_t const * p_event, void * p_context)
+// {
+//     switch (p_event->type)
+//     {
+//         case NRF_DRV_TWI_EVT_DONE:
+//             break;
+//         default:
+//             break;
+//     }
+// }
+
+// // TWI (with transaction manager) initialization.
+// static void twi_config(void)
+// {
+//     uint32_t err_code;
+
+//     nrf_drv_twi_config_t const config = {
+//        .scl                = I2C0_SCK,
+//        .sda                = I2C0_SDA,
+//        .frequency          = NRF_TWI_FREQ_100K,
+//        .interrupt_priority = APP_IRQ_PRIORITY_LOWEST,
+//        .clear_bus_init     = false
+//     };
+
+//     err_code = nrf_drv_twi_init(&m_twi, &config, twi_handler, NULL);
+//     APP_ERROR_CHECK(err_code);          //generic error check for all
+
+//     nrf_drv_twi_enable(&m_twi);
+// }
 
 
 /**@brief Function for handling advertising events.
@@ -407,63 +450,66 @@ static void leds_init(void)
  */
 void in_pin_handler(nrf_drv_gpiote_pin_t pin, nrf_gpiote_polarity_t action)
 {   
-    uint8_t err_code; 
-    nrf_drv_gpiote_in_event_disable(HX710_1_DAT);
     
-
-    unsigned long avg, timestamp, time_ms;
-    long reading, grad_new, delta_p;
-
-    timestamp = getTicks32();
-    reading = hx710_read(&hx710_1);
-    if (reading >= 0){
-        moving_avg_push(&avg_arr_1, reading);
-        avg = moving_avg_calc(&avg_arr_1);
-        time_ms = ((long)timestamp - (long)(&sensor_1)->last_read_timestamp) * 1000 / TIMER_TICKS_PER_SECOND;
-        delta_p = ((long)avg - (long)(&sensor_1)->prev_avg);
-        grad_new = delta_p / (long)time_ms;
-        
-        (&sensor_1)->prev_avg = avg;
-        (&sensor_1)->last_read_timestamp = timestamp;
-
-
-        if (is_init) {
-            NRF_LOG_DEBUG("sensor init\r\n");
-            nrf_drv_gpiote_in_event_enable(HX710_1_DAT, true);
-            return;
-        }
-
-        if((grad_new >= GRAD && (&sensor_1)->new_latent_state) || (grad_new < GRAD && !(&sensor_1)->new_latent_state)) {
-            if ((&sensor_1)->latent_state_cnt < TRIGGER_SAMPLES) {
-                (&sensor_1)->latent_state_cnt++;
-            }
-            
-            if ((&sensor_1)->latent_state_cnt == TRIGGER_SAMPLES) {
-                if ((&sensor_1)->strike != (&sensor_1)->new_latent_state){                    
-                    if((&sensor_1)->new_latent_state) {
-                        NRF_LOG_INFO("STRIKE - time: %d, reading: %d, avg: %d, delta_p: %d, grad: %d\r\n", timestamp, reading, avg, delta_p, grad_new);
-                        bsp_board_led_on(STRIKE_LED_PIN);
-                        err_code = app_timer_start(strike_led_timer, STRIKE_LED_TIMER_DELAY, NULL);
-                        APP_ERROR_CHECK(err_code);
-                    }
-                    
-                    err_code = ble_css_on_sensor_change(&m_css, (&sensor_1)->new_latent_state);
-                    if (err_code != NRF_SUCCESS &&
-                        err_code != BLE_ERROR_INVALID_CONN_HANDLE &&
-                        err_code != NRF_ERROR_INVALID_STATE)
-                    {
-                        APP_ERROR_CHECK(err_code);
-                    }
-                    (&sensor_1)->strike = (&sensor_1)->new_latent_state;
-                }
-            }
-        } else {
-            (&sensor_1)->new_latent_state = grad_new >= GRAD;
-            (&sensor_1)->latent_state_cnt = 1;
-        }
+    if(pin == HX710_1_DAT) {
+        nrf_drv_gpiote_in_event_disable(HX710_1_DAT);
+        new_val_1 = 1;
+    } else if (pin == HX710_2_DAT) {
+        nrf_drv_gpiote_in_event_disable(HX710_2_DAT);
+        new_val_2 = 1;
     }
 
-    nrf_drv_gpiote_in_event_enable(HX710_1_DAT, true);
+    // unsigned long avg, timestamp, time_ms;
+    // long reading, grad_new, delta_p;
+
+    // timestamp = getTicks32();
+    // reading = hx710_read(&hx710_1);
+    // if (reading >= 0){
+    //     moving_avg_push(&avg_arr_1, reading);
+    //     avg = moving_avg_calc(&avg_arr_1);
+    //     time_ms = ((long)timestamp - (long)(&sensor_1)->last_read_timestamp) * 1000 / TIMER_TICKS_PER_SECOND;
+    //     delta_p = ((long)avg - (long)(&sensor_1)->prev_avg);
+    //     grad_new = delta_p / (long)time_ms;
+        
+    //     (&sensor_1)->prev_avg = avg;
+    //     (&sensor_1)->last_read_timestamp = timestamp;
+
+
+    //     if (is_init) {
+    //         NRF_LOG_DEBUG("sensor init\r\n");
+    //         nrf_drv_gpiote_in_event_enable(HX710_1_DAT, true);
+    //         return;
+    //     }
+
+    //     if((grad_new >= GRAD && (&sensor_1)->new_latent_state) || (grad_new < GRAD && !(&sensor_1)->new_latent_state)) {
+    //         if ((&sensor_1)->latent_state_cnt < TRIGGER_SAMPLES) {
+    //             (&sensor_1)->latent_state_cnt++;
+    //         }
+            
+    //         if ((&sensor_1)->latent_state_cnt == TRIGGER_SAMPLES) {
+    //             if ((&sensor_1)->strike != (&sensor_1)->new_latent_state){                    
+    //                 if((&sensor_1)->new_latent_state) {
+    //                     NRF_LOG_INFO("STRIKE - time: %d, reading: %d, avg: %d, delta_p: %d, grad: %d\r\n", timestamp, reading, avg, delta_p, grad_new);
+    //                     bsp_board_led_on(STRIKE_LED_PIN);
+    //                     err_code = app_timer_start(strike_led_timer, STRIKE_LED_TIMER_DELAY, NULL);
+    //                     APP_ERROR_CHECK(err_code);
+    //                 }
+                    
+    //                 err_code = ble_css_on_sensor_change(&m_css, (&sensor_1)->new_latent_state);
+    //                 if (err_code != NRF_SUCCESS &&
+    //                     err_code != BLE_ERROR_INVALID_CONN_HANDLE &&
+    //                     err_code != NRF_ERROR_INVALID_STATE)
+    //                 {
+    //                     APP_ERROR_CHECK(err_code);
+    //                 }
+    //                 (&sensor_1)->strike = (&sensor_1)->new_latent_state;
+    //             }
+    //         }
+    //     } else {
+    //         (&sensor_1)->new_latent_state = grad_new >= GRAD;
+    //         (&sensor_1)->latent_state_cnt = 1;
+    //     }
+    // }
 
 }
 
@@ -482,6 +528,9 @@ static void gpio_init(void)
     in_config.pull = NRF_GPIO_PIN_NOPULL;
 
     err_code = nrf_drv_gpiote_in_init(HX710_1_DAT, &in_config, in_pin_handler);
+    APP_ERROR_CHECK(err_code);
+
+    err_code = nrf_drv_gpiote_in_init(HX710_2_DAT, &in_config, in_pin_handler);
     APP_ERROR_CHECK(err_code);
 
 }
@@ -957,16 +1006,140 @@ static void buttons_init(void)
 }
 
 
-/**@brief Function for the Power Manager.
- */
-static void power_manage(void)
-{
-    uint32_t err_code = sd_app_evt_wait();
+// /**@brief Function for the Power Manager.
+//  */
+// static void power_manage(void)
+// {
+//     uint32_t err_code = sd_app_evt_wait();
 
-    APP_ERROR_CHECK(err_code);
+//     APP_ERROR_CHECK(err_code);
+// }
+
+void check_sensor_1_val() {
+
+    if (new_val_1) {
+        uint32_t err_code;
+        unsigned long avg, timestamp, time_ms;
+        long reading, grad_new, delta_p;
+
+        new_val_1 = 0;
+
+        timestamp = getTicks32();
+        reading = hx710_read(&hx710_1);
+        // NRF_LOG_DEBUG("Sensor 1 output: %d\r\n", reading);
+        if (reading >= 0) {
+            moving_avg_push(&avg_arr_1, reading);
+            avg = moving_avg_calc(&avg_arr_1);
+            time_ms = ((long)timestamp - (long)(&sensor_1)->last_read_timestamp) * 1000 / TIMER_TICKS_PER_SECOND;
+            delta_p = ((long)avg - (long)(&sensor_1)->prev_avg);
+            grad_new = delta_p / (long)time_ms;
+
+            (&sensor_1)->prev_avg = avg;
+            (&sensor_1)->last_read_timestamp = timestamp;
+
+
+            if (is_init) {
+                NRF_LOG_DEBUG("sensor init\r\n");
+                nrf_drv_gpiote_in_event_enable(HX710_1_DAT, true);
+                return;
+            }
+
+            if ((grad_new >= GRAD && (&sensor_1)->new_latent_state) || (grad_new < GRAD && !(&sensor_1)->new_latent_state)) {
+                if ((&sensor_1)->latent_state_cnt < TRIGGER_SAMPLES) {
+                    (&sensor_1)->latent_state_cnt++;
+                }
+
+                if ((&sensor_1)->latent_state_cnt == TRIGGER_SAMPLES) {
+                    if ((&sensor_1)->strike != (&sensor_1)->new_latent_state) {
+                        if ((&sensor_1)->new_latent_state) {
+                            NRF_LOG_INFO("STRIKE 1 - time: %d, reading: %d, avg: %d, delta_p: %d, grad: %d\r\n", timestamp, reading, avg, delta_p, grad_new);
+                            bsp_board_led_on(STRIKE_LED_PIN);
+                            err_code = app_timer_start(strike_led_timer, STRIKE_LED_TIMER_DELAY, NULL);
+                            APP_ERROR_CHECK(err_code);
+                        }
+
+                        err_code = ble_css_on_sensor_change(&m_css, (&sensor_1)->new_latent_state);
+                        if (err_code != NRF_SUCCESS &&
+                            err_code != BLE_ERROR_INVALID_CONN_HANDLE &&
+                            err_code != NRF_ERROR_INVALID_STATE)
+                        {
+                            APP_ERROR_CHECK(err_code);
+                        }
+                        (&sensor_1)->strike = (&sensor_1)->new_latent_state;
+                    }
+                }
+            }
+            else {
+                (&sensor_1)->new_latent_state = grad_new >= GRAD;
+                (&sensor_1)->latent_state_cnt = 1;
+            }
+        }
+        nrf_drv_gpiote_in_event_enable(HX710_1_DAT, true);
+    }
 }
 
+void check_sensor_2_val() {
 
+    if (new_val_2) {
+        uint32_t err_code;
+        unsigned long avg, timestamp, time_ms;
+        long reading, grad_new, delta_p;
+
+        new_val_2 = 0;
+        timestamp = getTicks32();
+        reading = hx710_read(&hx710_2);
+        // NRF_LOG_DEBUG("Sensor 2 output: %d\r\n", reading);
+        if (reading >= 0) {
+            moving_avg_push(&avg_arr_2, reading);
+            avg = moving_avg_calc(&avg_arr_2);
+            time_ms = ((long)timestamp - (long)(&sensor_2)->last_read_timestamp) * 1000 / TIMER_TICKS_PER_SECOND;
+            delta_p = ((long)avg - (long)(&sensor_2)->prev_avg);
+            grad_new = delta_p / (long)time_ms;
+
+            (&sensor_2)->prev_avg = avg;
+            (&sensor_2)->last_read_timestamp = timestamp;
+
+
+            if (is_init) {
+                NRF_LOG_DEBUG("sensor init\r\n");
+                nrf_drv_gpiote_in_event_enable(HX710_2_DAT, true);
+                return;
+            }
+
+            if ((grad_new >= GRAD && (&sensor_2)->new_latent_state) || (grad_new < GRAD && !(&sensor_2)->new_latent_state)) {
+                if ((&sensor_2)->latent_state_cnt < TRIGGER_SAMPLES) {
+                    (&sensor_2)->latent_state_cnt++;
+                }
+
+                if ((&sensor_2)->latent_state_cnt == TRIGGER_SAMPLES) {
+                    if ((&sensor_2)->strike != (&sensor_2)->new_latent_state) {
+                        if ((&sensor_2)->new_latent_state) {
+                            NRF_LOG_INFO("STRIKE 2 - time: %d, reading: %d, avg: %d, delta_p: %d, grad: %d\r\n", timestamp, reading, avg, delta_p, grad_new);
+                            bsp_board_led_on(STRIKE_LED_PIN);
+                            err_code = app_timer_start(strike_led_timer, STRIKE_LED_TIMER_DELAY, NULL);
+                            APP_ERROR_CHECK(err_code);
+                        }
+
+                        err_code = ble_css_on_sensor_change(&m_css, (&sensor_2)->new_latent_state);
+                        if (err_code != NRF_SUCCESS &&
+                            err_code != BLE_ERROR_INVALID_CONN_HANDLE &&
+                            err_code != NRF_ERROR_INVALID_STATE)
+                        {
+                            APP_ERROR_CHECK(err_code);
+                        }
+                        (&sensor_2)->strike = (&sensor_2)->new_latent_state;
+                    }
+                }
+            }
+            else {
+                (&sensor_2)->new_latent_state = grad_new >= GRAD;
+                (&sensor_2)->latent_state_cnt = 1;
+            }
+        }
+        new_val_1 = 0;
+        nrf_drv_gpiote_in_event_enable(HX710_2_DAT, true);
+    }
+}
 
 
 /**
@@ -990,6 +1163,7 @@ int main(void)
 
     // Initialize pressure sensor
     hx710_init(&hx710_1);
+    hx710_init(&hx710_2);
 
 
     buttons_init();
@@ -1023,19 +1197,24 @@ int main(void)
     
     /* Enable HX710 data interrupt */
     nrf_drv_gpiote_in_event_enable(HX710_1_DAT, true);
+    nrf_drv_gpiote_in_event_enable(HX710_2_DAT, true);
 
     // Enter main loop.
     for (;;)
     {   
-        /**
-         * Process the logs to be printed, and if the logs are not deferred,
-         * wait for an application event to take place.
-         * Not to be used for now
-        */
-        if (NRF_LOG_PROCESS() == false)
-        {
-            power_manage();
-        }
+        // /**
+        //  * Process the logs to be printed, and if the logs are not deferred,
+        //  * wait for an application event to take place.
+        //  * Not to be used for now
+        // */
+        // if (NRF_LOG_PROCESS() == false)
+        // {
+        //     power_manage();
+        // }
+
+        check_sensor_1_val();
+        check_sensor_2_val();
+
+
     }
 }
-
