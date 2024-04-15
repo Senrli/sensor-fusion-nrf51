@@ -29,3 +29,8 @@ The curb strike sensor is based on nRF51822 BLE MCU, enabling connection to BLE 
 * Device Information Service
 * Curb Strike Service
 * (To be implemented) Current Time Service Client
+
+## Links to original Github Repos
+Curb strike repo: https://github.com/Senrli/curb-strike
+
+NRF51 SDK repo: https://github.com/Senrli/nrf51-sdk
